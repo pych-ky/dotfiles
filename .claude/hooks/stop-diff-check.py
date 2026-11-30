@@ -199,8 +199,9 @@ def save_state(session_id: str, state: dict) -> None:
 def run_git(repo_or_dir: str, args: list[str], binary: bool = False) -> subprocess.CompletedProcess | None:
     """Git コマンドの実行結果（失敗時は None）"""
     try:
+        # 展開したアーカイブなどのリポジトリ設定にある監視コマンドを起動しない
         result = subprocess.run(
-            ["git", "--no-optional-locks", "-c", "core.quotePath=false", "-C", repo_or_dir, *args],
+            ["git", "--no-optional-locks", "-c", "core.quotePath=false", "-c", "core.fsmonitor=false", "-C", repo_or_dir, *args],
             capture_output=True,
             text=not binary,
             encoding=None if binary else "utf-8",
