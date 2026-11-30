@@ -4,6 +4,7 @@
 
 ## 外部 tap
 
+tap "hyper-mcp-rs/tap"
 tap "stablyai/orca"
 
 ## CLI
@@ -54,8 +55,11 @@ brew "shfmt"
 
 ### AI ツール
 
+cask "antigravity-cli"
 cask "copilot-cli"
 brew "herdr"
+brew "hyper-mcp-rs/tap/hyper-mcp-remote"
+brew "playwright-mcp"
 
 ### クラウド / IaC / ポリシー / Kubernetes
 

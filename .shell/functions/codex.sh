@@ -2,7 +2,7 @@
 
 # ブラウザ拡張と CLI のモデル設定を分離
 codex() {
-  local arg skip_value=0 skip_images=0 subcommand="" has_profile=0
+  local arg pending_value="" subcommand="" has_profile=0
   local -a embedded_args=(--no-daemon)
   for arg in "$@"; do
     case "$arg" in
@@ -20,22 +20,22 @@ codex() {
   fi
 
   for arg in "$@"; do
-    if [ "$skip_images" = 1 ]; then
+    case "$pending_value" in
+    images)
       # 空白区切りの画像値は次のオプションまで続く
-      case "$arg" in
-      -*) skip_images=0 ;;
-      *) continue ;;
-      esac
-    fi
-    if [ "$skip_value" = 1 ]; then
-      skip_value=0
+      [[ "$arg" == -* ]] || continue
+      pending_value=""
+      ;;
+    single)
+      pending_value=""
       continue
-    fi
+      ;;
+    esac
     case "$arg" in
     --) break ;;
-    -i | --image) skip_images=1 ;;
+    -i | --image) pending_value=images ;;
     -c | --config | --enable | --disable | --remote | --remote-auth-token-env | -m | --model | --local-provider | -s | --sandbox | -C | --cd | --add-dir | -a | --ask-for-approval)
-      skip_value=1
+      pending_value=single
       ;;
     -*) ;;
     *)

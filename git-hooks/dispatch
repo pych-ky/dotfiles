@@ -20,14 +20,12 @@ fi
 
 # 保存した標準入力で実行
 run_with_stdin() {
-  if ((stdin_captured)); then
-    if [[ -n "$stdin_data" ]]; then
-      printf '%s\n' "$stdin_data" | "$@"
-    else
-      "$@" </dev/null
-    fi
-  else
+  if ((stdin_captured == 0)); then
     "$@"
+  elif [[ -n "$stdin_data" ]]; then
+    printf '%s\n' "$stdin_data" | "$@"
+  else
+    "$@" </dev/null
   fi
 }
 
@@ -71,12 +69,10 @@ if ((!skip_global_checks)) && [[ "$hook_name" == pre-commit ]]; then
     printf '       mise -C ~ install node@lts npm:secretlint で導入してから、もう一度コミットしてください\n' >&2
     exit 1
   fi
-  secretlint=(env "PATH=${secretlint_node%/*}:$PATH" "$secretlint_cli")
-
   secretlint_config='{"rules":[{"id":"@secretlint/secretlint-rule-preset-recommend"}]}'
+  secretlint=(env "PATH=${secretlint_node%/*}:$PATH" "$secretlint_cli" --secretlintrcJSON "$secretlint_config" --maskSecrets)
   # 空コミット・削除のみでも実行・設定・ルールを検証
-  if ! "${secretlint[@]}" --secretlintrcJSON "$secretlint_config" --maskSecrets \
-    --stdinFileName=secretlint-preflight </dev/null >/dev/null 2>&1; then
+  if ! "${secretlint[@]}" --stdinFileName=secretlint-preflight </dev/null >/dev/null 2>&1; then
     printf 'error: secretlint を実行できません。導入状態とフック内の設定を確認してください\n' >&2
     exit 1
   fi
@@ -96,8 +92,7 @@ if ((!skip_global_checks)) && [[ "$hook_name" == pre-commit ]]; then
 
         # symlink はリンク先を読まず blob だけ検査
         git --no-replace-objects cat-file blob "$new_oid" |
-          "${secretlint[@]}" --secretlintrcJSON "$secretlint_config" --maskSecrets \
-            --stdinFileName="./$path" || exit $?
+          "${secretlint[@]}" --stdinFileName="./$path" || exit $?
       done
   } >/dev/null 2>&1; then
     printf 'error: ステージ済み内容で秘密情報を検出したか、読み出し・secretlint 検査に失敗しました\n' >&2

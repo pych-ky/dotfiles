@@ -45,7 +45,7 @@ is_correct_symlink() {
 install_file() {
   local mode="$1"
   local source="$repo_dir/$2"
-  local target="$HOME/${3:-$2}"
+  local target="$HOME/$3"
   local backup
 
   if [[ "$mode" == copy ]]; then
@@ -74,6 +74,12 @@ install_file() {
   fi
 }
 
+# ファイルの配置に失敗した場合は配置先を記録
+install_and_record() {
+  local target="${3:-$2}"
+  install_file "$1" "$2" "$target" || failed_items+=("$target")
+}
+
 # Codex の基本設定を /etc/codex/config.toml へリンク
 link_codex_system_config() {
   local source="$repo_dir/etc/codex/config.toml"
@@ -91,12 +97,25 @@ link_codex_system_config() {
   ((dry_run)) || printf 'changed: linked %s -> %s\n' "$target" "$source"
 }
 
+# JSON の更新結果を一時ファイルから配置し、失敗時は一時ファイルを片付ける
+update_user_settings() {
+  local target="$1" input_file="$1" temporary_settings
+  shift
+
+  mkdir -p "$(dirname "$target")" || return
+  [[ -f "$input_file" ]] || input_file=/dev/null
+  temporary_settings="$(mktemp "$target.XXXXXX")" || return
+  if ! jq -s "$@" "$input_file" >"$temporary_settings" ||
+    ! mv -- "$temporary_settings" "$target"; then
+    rm -f -- "$temporary_settings"
+    return 1
+  fi
+}
+
 # Claude のユーザー設定へ Playwright MCP の設定を反映
 configure_claude_browser() {
   local user_settings="$HOME/.claude/settings.json"
-  local input_file="$user_settings"
   local playwright_env
-  local temporary_settings
 
   playwright_env="$(jq -c '.env | with_entries(select(.key | startswith("PLAYWRIGHT_MCP_")))' \
     "$repo_dir/etc/claude-code/settings.json")" || return
@@ -110,45 +129,49 @@ configure_claude_browser() {
     return 0
   fi
 
-  mkdir -p "$(dirname "$user_settings")" || return
-  [[ -f "$input_file" ]] || input_file=/dev/null
-  temporary_settings="$(mktemp "$user_settings.XXXXXX")" || return
-  if ! jq -s --argjson playwright "$playwright_env" '(.[0] // {}) | .env += $playwright' \
-    "$input_file" >"$temporary_settings" ||
-    ! mv -- "$temporary_settings" "$user_settings"; then
-    rm -f -- "$temporary_settings"
-    return 1
-  fi
+  update_user_settings "$user_settings" --argjson playwright "$playwright_env" \
+    "(.[0] // {}) | .env += \$playwright" || return
   printf 'changed: configured Playwright MCP settings: %s\n' "$user_settings"
 }
 
-# Copilot のユーザー設定へリポジトリの項目を反映
+# エージェントが保存した項目を保ち、管理する設定だけを反映
 # Copilot が書き込むプラグイン登録を公開リポジトリへ入れないため、リンクにしない
-configure_copilot_settings() {
-  local source="$repo_dir/.copilot/settings.json"
-  local user_settings="$HOME/.copilot/settings.json"
-  local input_file="$user_settings"
-  local temporary_settings
+configure_agent_settings() {
+  local source="$repo_dir/$1" user_settings="$HOME/$1" label="$2"
+  local matches merge="(. * \$repo[0])"
+  case "$1" in
+  .gemini/antigravity-cli/settings.json)
+    # 利用者が追加した拒否ルールも残す
+    merge="(.permissions.deny // []) as \$existing | (. * \$repo[0])
+      | .permissions.deny = (\$existing + (.permissions.deny - \$existing))"
+    ;;
+  .gemini/config/mcp_config.json)
+    # 別の接続先に利用者の認証設定や環境変数を引き継がない
+    merge="reduce (\$repo[0].mcpServers | to_entries[]) as \$server (.;
+      .mcpServers[\$server.key] |= (
+        if (.command != null and .command != \$server.value.command)
+          or any(.serverUrl, .url; . != null and . != \$server.value.serverUrl)
+        then error(\"conflicting MCP connection: \(\$server.key)\")
+        else (. // {}) * \$server.value end))"
+    ;;
+  esac
 
-  if [[ -f "$user_settings" && ! -L "$user_settings" ]] &&
-    jq -e --slurpfile repo "$source" '. == (. * $repo[0])' "$user_settings" >/dev/null; then
-    return 0
-  fi
-  if ((dry_run)); then
-    printf 'info: would configure Copilot settings: %s\n' "$user_settings"
-    return 0
-  fi
-
-  mkdir -p "$(dirname "$user_settings")" || return
-  [[ -f "$input_file" ]] || input_file=/dev/null
-  temporary_settings="$(mktemp "$user_settings.XXXXXX")" || return
-  if ! jq -s --slurpfile repo "$source" '(.[0] // {}) * $repo[0]' \
-    "$input_file" >"$temporary_settings" ||
-    ! mv -- "$temporary_settings" "$user_settings"; then
-    rm -f -- "$temporary_settings"
+  if [[ -e "$user_settings" && ! -f "$user_settings" ]]; then
+    printf 'error: expected a settings file: %s\n' "$user_settings" >&2
     return 1
   fi
-  printf 'changed: configured Copilot settings: %s\n' "$user_settings"
+  if [[ -s "$user_settings" ]]; then
+    matches="$(jq --slurpfile repo "$source" ". == ($merge)" "$user_settings")" || return
+    [[ "$matches" != true || -L "$user_settings" ]] || return 0
+  fi
+  if ((dry_run)); then
+    printf 'info: would configure %s: %s\n' "$label" "$user_settings"
+    return 0
+  fi
+
+  update_user_settings "$user_settings" --slurpfile repo "$source" \
+    "(.[0] // {}) | $merge" || return
+  printf 'changed: configured %s: %s\n' "$label" "$user_settings"
 }
 
 # dotfiles が配置した後に変更されていない managed 設定だけ更新
@@ -265,6 +288,8 @@ main() {
     ".claude/hooks/stop-diff-check.sh"
     ".config/agents/AGENTS.md"
     ".copilot/statusline.sh"
+    ".gemini/antigravity-cli/pre-tool-guard.py"
+    ".gemini/antigravity-cli/statusline.py"
     ".hermes/hooks/pre-tool-guard.py"
     ".hermes/hooks/pre-tool-guard.sh"
     ".hermes/prefill-messages.json"
@@ -274,32 +299,34 @@ main() {
   local failed_items=()
 
   for file in "${files[@]}"; do
-    install_file link "$file" || failed_items+=("$file")
+    install_and_record link "$file"
   done
-  install_file link ".config/agents/AGENTS.md" ".hermes/SOUL.md" || failed_items+=(".hermes/SOUL.md")
-  install_file link ".config/agents/AGENTS.md" ".copilot/copilot-instructions.md" ||
-    failed_items+=(".copilot/copilot-instructions.md")
+  install_and_record link ".config/agents/AGENTS.md" ".hermes/SOUL.md"
+  install_and_record link ".config/agents/AGENTS.md" ".copilot/copilot-instructions.md"
+  install_and_record link ".config/agents/AGENTS.md" ".gemini/AGENTS.md"
 
   configure_claude_browser || failed_items+=("Claude browser settings")
   install_claude_managed_config || failed_items+=("Claude managed settings")
-  configure_copilot_settings || failed_items+=("Copilot settings")
+  configure_agent_settings ".copilot/settings.json" "Copilot settings" || failed_items+=("Copilot settings")
+  configure_agent_settings ".gemini/antigravity-cli/settings.json" "Antigravity settings" || failed_items+=("Antigravity settings")
+  configure_agent_settings ".gemini/config/hooks.json" "Antigravity hooks" || failed_items+=("Antigravity hooks")
+  configure_agent_settings ".gemini/config/mcp_config.json" "Antigravity MCP" || failed_items+=("Antigravity MCP")
 
   # アプリがリンク先の変更を検知しないためコピー
   local computer_use_approvals="Library/Group Containers/2DC432GLL2.com.openai.sky.CUAService/Library/Application Support/Software/ComputerUseAppApprovals.json"
-  install_file copy "macos/computer-use-app-approvals.json" "$computer_use_approvals" ||
-    failed_items+=("$computer_use_approvals")
+  install_and_record copy "macos/computer-use-app-approvals.json" "$computer_use_approvals"
 
   # Browser Use はリンク非対応、CLI・Orca プロファイルはアプリがモデル切替を保存するためコピー
   for file in .codex/browser/config.toml .codex/cli.config.toml .codex/orca.config.toml; do
-    install_file copy "$file" || failed_items+=("$file")
+    install_and_record copy "$file"
   done
   local orca_codex_profile="Library/Application Support/orca/codex-runtime-home/home/orca.config.toml"
-  install_file copy ".codex/orca.config.toml" "$orca_codex_profile" || failed_items+=("$orca_codex_profile")
+  install_and_record copy ".codex/orca.config.toml" "$orca_codex_profile"
 
   # アプリの保存でリンクが外れるためコピー
-  install_file copy ".orca/keybindings.json" || failed_items+=(".orca/keybindings.json")
+  install_and_record copy ".orca/keybindings.json"
 
-  install_file link ".config/agents/AGENTS.md" ".codex/AGENTS.md" || failed_items+=(".codex/AGENTS.md")
+  install_and_record link ".config/agents/AGENTS.md" ".codex/AGENTS.md"
   link_codex_system_config || failed_items+=("/etc/codex/config.toml")
 
   if [[ -d "$backup_dir" ]]; then

@@ -3,7 +3,7 @@
 
 set -euo pipefail
 
-changed_count=0
+changed=0
 
 # 管理キーが異なる場合だけ更新
 write_default() {
@@ -17,7 +17,7 @@ write_default() {
 
   [[ "$(defaults read "$domain" "$key" 2>/dev/null)" != "$expected" ]] || return 0
   defaults write "$domain" "$key" "$type" "$value"
-  changed_count=$((changed_count + 1))
+  changed=1
 }
 
 ## Stats
@@ -66,12 +66,12 @@ write_default com.apple.Spotlight "NSStatusItem VisibleCC Item-0" -bool true
 write_default com.apple.menuextra.clock ShowDate -int 0
 write_default com.apple.menuextra.clock ShowDayOfWeek -bool true
 
-if ((changed_count > 0)); then
+if ((changed)); then
   printf 'changed: updated menu bar settings\n'
 fi
 if [[ ${DOTFILES_BOOTSTRAP:-0} != 1 ]]; then
   printf 'ok: Menu bar settings\n'
-  if ((changed_count > 0)); then
+  if ((changed)); then
     printf 'info: display changes may require an app restart or re-login\n'
   fi
 fi

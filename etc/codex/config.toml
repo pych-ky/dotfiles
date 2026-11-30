@@ -49,6 +49,11 @@ description = "CLI の内部認証を許可し、shell 履歴・snapshot 等を�
 "~/.codex/.credentials.json"            = "deny"
 "~/.codex/shell_snapshots"              = "deny"
 
+"~/.gemini/antigravity-cli/mcp_oauth_tokens.json" = "deny"
+"~/.gemini/antigravity/mcp_oauth_tokens.json"     = "deny"
+"~/.gemini/mcp-oauth-tokens.json"                 = "deny"
+"~/.gemini/oauth_creds.json"                      = "deny"
+
 ### シェル履歴
 
 "~/.bash_history"                  = "deny"

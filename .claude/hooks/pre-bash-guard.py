@@ -4,6 +4,7 @@
 import json
 import os
 import re
+import shlex
 import sys
 
 
@@ -13,6 +14,7 @@ class Denied(Exception):
 
 CREDENTIAL_REASON = "認証情報ファイルの直接読み取り・持ち出しは許可していません。"
 DESTRUCTIVE_REASON = "強制的な変更破棄、検証の迂回、ディスクの破壊は許可していません。"
+GOOGLE_MODEL_REASON = "Gemini CLI・Antigravity CLI への自動依頼は禁止されています。Orca で空の端末を開き、本人が入力してください。"
 
 # 各行は「コマンド 引数…」の正規表現で、各語に全体一致する引数がこの順に現れれば拒否する（間に他の引数があってもよい）
 SECRET_OUTPUTS = r"""
@@ -79,6 +81,36 @@ RULES = [
     for line in table.strip().splitlines()
 ]
 
+GEMINI_MODEL = r"(?:google/|publishers/google/models/)?gemini(?:-[\w.-]+)?"
+GOOGLE_MODEL_URL = re.compile(r"""
+    (?:https?://)? (?:[^/?\#\s@]+@)?
+    (?:
+        (?P<vertex>(?:[\w-]+-)?aiplatform)
+      | (?:[\w-]+-)?businessaicode | aicode | cloudaicompanion
+      | (?:daily-)?cloudcode-pa | generativelanguage
+    )
+    (?:\.(?:[\w-]+\.rep|mtls))? \.googleapis\.com\.?
+    (?::[0-9]+)? (?P<target>[/?\#]\S*)?
+""", re.X | re.I)
+HTTP_CLIENTS = {"curl", "http", "https", "wget", "xh", "xhs"}
+HTTP_DATA_OPTIONS = {
+    "-d", "-e", "-H", "-o", "-w", "--data", "--data-ascii", "--data-binary", "--data-raw",
+    "--data-urlencode", "--header", "--json", "--output", "--post-data", "--referer", "--write-out",
+}
+ORCA_LAUNCH_COMMANDS = {
+    ("agent", "launch"), ("automations", "create"), ("automations", "edit"),
+    ("orchestration", "worker-start"), ("worktree", "create"),
+}
+RUNNER_VALUE_OPTIONS = {
+    "caffeinate": {"-t", "-w"},
+    "env": {"-C", "-u", "--chdir", "--unset"},
+    "exec": {"-a"},
+    "nice": {"-n", "--adjustment"},
+    "sudo": {"-g", "-u", "--group", "--user"},
+    "timeout": {"-k", "-s", "--kill-after", "--signal"},
+    "xargs": {"-E", "-I", "-L", "-n", "-P", "-s"},
+}
+
 # 認証情報の保管先（小文字化した絶対パスのどの階層にあっても一致）
 CREDENTIAL_PATH = re.compile(r"""/(?:
     \.env[^/]* | secrets | credentials
@@ -92,6 +124,7 @@ CREDENTIAL_PATH = re.compile(r"""/(?:
   | \.git-credentials | \.netrc | \.pgpass | \.?pg_service\.conf | \.pypirc | \.curlrc | \.wgetrc
   | \.(?:zsh|bash)_(?:history|sessions) | fish_history
   | \.claude/(?:\.credentials\.json|shell-snapshots|backups) | \.claude\.json(?:\.backup)?
+  | \.gemini/(?:oauth_creds\.json|mcp-oauth-tokens\.json|antigravity(?:-cli)?/mcp_oauth_tokens\.json)
   | \.codex(?:-account-[^/]+)?/(?:auth\.json|\.credentials\.json|shell_snapshots)
   | orca/codex-(?:runtime-home|accounts/[^/]+)
     /(?:home/auth|system-default-auth|system-default-runtime-logout|shared-runtime-auth-provenance)\.json
@@ -176,7 +209,72 @@ def in_order(patterns, args):
     return all(any(re.fullmatch(pattern, arg) for arg in remaining) for pattern in patterns)
 
 
-def check(argv, cwd):
+def option_values(args, names):
+    """指定されたオプションの値を取り出す"""
+    for index, arg in enumerate(args):
+        if arg == "--":
+            break
+        option, equals, value = arg.partition("=")
+        if option in names:
+            if equals:
+                yield value
+            elif index + 1 < len(args):
+                yield args[index + 1]
+
+
+def google_model_command(command, args):
+    """Gemini・Antigravity の自動呼び出しに使う既知のコマンドか判定"""
+    if args in (["--help"], ["-h"], ["--version"]):
+        return False
+    if command in {"agy", "antigravity"}:
+        return args[:1] != ["help"]
+    if command in {"gemini", "gemini-cli"}:
+        return args != ["-v"]
+    if command in {"bunx", "npx", "pnpx"} or command == "npm" and args[:1] in (["exec"], ["x"]):
+        return any(re.fullmatch(r"@google/gemini-cli(?:@[^\s]+)?", arg.removeprefix("--package=")) for arg in args)
+    if command in HTTP_CLIENTS:
+        for previous, arg in zip([command, *args], args):
+            if previous in HTTP_DATA_OPTIONS:
+                continue
+            url = GOOGLE_MODEL_URL.fullmatch(arg.removeprefix("--url="))
+            if url and (
+                not url["vertex"]
+                or re.search(rf"/models/{GEMINI_MODEL}(?:[:/?#]|$)", url["target"] or "", re.I)
+                or any(re.search(rf'"model"\s*:\s*"{GEMINI_MODEL}"', value, re.I) for value in args)
+            ):
+                return True
+        return False
+    if command == "orca" and tuple(args[:2]) in ORCA_LAUNCH_COMMANDS:
+        subcommand, args = args[:2], args[2:]
+        agents = [value for value in option_values(args, {"--agent", "--provider"}) if value != "bot"]
+        if {"antigravity", "gemini"}.intersection(agents):
+            return not (
+                subcommand == ["agent", "launch"] and agents == ["antigravity"]
+                and list(option_values(args, {"--surface"})) == ["terminal"]
+                and not any(arg.partition("=")[0] in {"--prompt", "--retry-launch"} for arg in args)
+            )
+        if agents == ["copilot"]:
+            return False
+        models = list(option_values(args, {"--model"}))
+        if subcommand[0] == "automations":
+            for extra in option_values(args, {"--extra-agent-args"}):
+                models.extend(option_values(shlex.split(extra), {"-m", "--model"}))
+        # 既存 Bot では、起動先の指定がなければモデル名だけで GitHub Copilot と区別できない
+        return any(
+            (agents or "/" in value) and re.fullmatch(rf"{GEMINI_MODEL}(?::[\w.-]+)?", value, re.I)
+            for value in models
+        )
+    if command not in {"claude", "codex", "codexx"}:
+        return False
+    if any(re.fullmatch(GEMINI_MODEL, value, re.I) for value in option_values(args, {"-m", "--model", "--fallback-model"})):
+        return True
+    return command in {"codex", "codexx"} and any(
+        key.strip() in {"model", "model_provider"} and re.fullmatch(GEMINI_MODEL, value.strip().strip("\"'"), re.I)
+        for key, _, value in (arg.partition("=") for arg in option_values(args, {"-c", "--config"}))
+    )
+
+
+def check_common(argv, cwd):
     """秘密の取得・重大な破壊・保護機構の迂回にあたるコマンドを拒否"""
     command, args = os.path.basename(argv[0]).casefold(), argv[1:]
     # 除外指定（--exclude の値・! で始まる glob）と数値は読み取り対象ではない
@@ -217,22 +315,64 @@ def check(argv, cwd):
             ]
         if any(credential_path(operand, cwd) for operand in operands):
             raise Denied(CREDENTIAL_REASON)
+
+
+def check(argv, cwd, reject_google_models, apply_common_rules):
+    """単純コマンドと、引数から実行するシェルコードを検査"""
+    command, args = os.path.basename(argv[0]).casefold(), argv[1:]
+    if reject_google_models and google_model_command(command, args):
+        raise Denied(GOOGLE_MODEL_REASON)
+    if apply_common_rules:
+        check_common(argv, cwd)
+    if reject_google_models and command == "orca":
+        shell_options = {
+            ("terminal", "create"): {"--command"}, ("terminal", "split"): {"--command"},
+            ("terminal", "send"): {"--text"},
+            ("automations", "create"): {"--precheck"}, ("automations", "edit"): {"--precheck"},
+        }
+        for code in option_values(args[2:], shell_options.get(tuple(args[:2]), ())):
+            scan(code, cwd, apply_common_rules=False)
     if command in SHELLS:
         for index, arg in enumerate(args[:-1]):
             if re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", arg):
-                scan(args[index + 1], cwd)
+                scan(args[index + 1], cwd, reject_google_models=reject_google_models, apply_common_rules=apply_common_rules)
     if command == "eval":
-        scan(" ".join(args), cwd)
+        scan(" ".join(args), cwd, reject_google_models=reject_google_models, apply_common_rules=apply_common_rules)
     if command in DELEGATORS and "--" in args[:-1]:
-        inspect(args[args.index("--") + 1:], cwd)
+        runs_command = (
+            command in {"kubectl", "mise", "npm", "oc", "pnpm", "yarn"} and args[:1] == ["exec"]
+        ) or command == "npx" and args[:1] == ["--"]
+        if apply_common_rules or runs_command:
+            inspect(args[args.index("--") + 1:], cwd, reject_google_models and runs_command, apply_common_rules)
 
 
-def inspect(argv, cwd):
+def wrapped_command_index(argv):
+    """ラッパーに続く実行コマンドの位置を求め、子コマンドの引数は飛ばす"""
+    index = 0
+    while index < len(argv):
+        runner = os.path.basename(argv[index])
+        if runner not in RUNNERS or runner == "command" and argv[index + 1:index + 2] in (["-v"], ["-V"]):
+            break
+        index += 1
+        while index < len(argv) and (argv[index].startswith("-") or ASSIGNMENT.match(argv[index])):
+            option = argv[index]
+            index += 2 if option in RUNNER_VALUE_OPTIONS.get(runner, ()) else 1
+            if option == "--":
+                break
+        if runner == "timeout":
+            index += 1
+    return index
+
+
+def inspect(argv, cwd, reject_google_models, apply_common_rules):
     """単純コマンドと、ラッパーが起動する子コマンドを検査"""
     # command -v・-V は子コマンドを起動しない
     runs = os.path.basename(argv[0]) in RUNNERS and argv[:2] not in (["command", "-v"], ["command", "-V"])
+    command_index = wrapped_command_index(argv) if reject_google_models and runs else 0
     for index in range(len(argv) if runs else 1):
-        check(argv[index:], cwd)
+        google_model_check = reject_google_models and index == command_index
+        if google_model_check or apply_common_rules:
+            check(argv[index:], cwd, google_model_check, apply_common_rules)
 
 
 def quote_end(text, start):
@@ -317,7 +457,7 @@ def strip_heredoc(match):
     return f"{match[1]} <<<\0{live_part(match[5]).encode('utf-8', 'surrogatepass').hex()}{match[4]}"
 
 
-def scan(text, cwd):
+def scan(text, cwd, *, reject_google_models=True, apply_common_rules=True):
     """シェルコードを単純コマンドへ分けて検査（変数値・関数・実行結果は推論しない）"""
     argv, lives, redirect, outer, piped = [], [], None, [], False
     for token in tokenize(HEREDOC.sub(strip_heredoc, text)) + ["\n"]:
@@ -327,9 +467,9 @@ def scan(text, cwd):
             if value.startswith("\0"):
                 live = bytes.fromhex(value[1:]).decode("utf-8", "surrogatepass")
             lives.append(live)
-            if redirect in {"<", "<>"} and credential_path(value, cwd):
+            if apply_common_rules and redirect in {"<", "<>"} and credential_path(value, cwd):
                 raise Denied(CREDENTIAL_REASON)
-            if redirect and ">" in redirect and re.match(r"/dev/(?:r?disk|sd|nvme)", value):
+            if apply_common_rules and redirect and ">" in redirect and re.match(r"/dev/(?:r?disk|sd|nvme)", value):
                 raise Denied(DESTRUCTIVE_REASON)
             if redirect is None:
                 argv.append(value)
@@ -343,14 +483,15 @@ def scan(text, cwd):
             for live in lives:
                 # コマンド置換の本文は別のシェルコードとして検査し、変数の展開は置換の外だけを見る
                 for body in substitutions(live):
-                    scan(body, cwd)
+                    scan(body, cwd, reject_google_models=reject_google_models, apply_common_rules=apply_common_rules)
                     live = live.replace(body, "")
-                names += EXPANSION.findall(live)
+                if apply_common_rules:
+                    names += EXPANSION.findall(live)
             # test は値を出力しない
             if argv[:1] not in (["test"], ["["], ["[["]) and any(map(secret_name, names)):
                 raise Denied("秘密値を持つ環境変数の明示展開は許可していません。")
             if argv:
-                inspect(argv, cwd)
+                inspect(argv, cwd, reject_google_models, apply_common_rules)
             # 後続の相対パスを移動先で解決する（パイプ・バックグラウンドの cd と、存在しない移動先は親に及ばない）
             if argv[:1] == ["cd"] and token not in {"|", "&"} and not piped:
                 target = os.path.join(cwd, expand(argv[-1] if len(argv) > 1 else "~"))
