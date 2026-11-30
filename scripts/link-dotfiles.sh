@@ -174,10 +174,14 @@ configure_agent_settings() {
 install_antigravity_rules() {
   local split_dir status=0
   if ((dry_run)); then
-    printf 'info: would configure Antigravity rules: %s, %s\n' "$HOME/.gemini/AGENTS.md" "$HOME/.gemini/GEMINI.md"
-    return 0
+    # 読み取り専用の環境でも dry-run を終えられるよう、比べずに配置先だけを表示
+    split_dir="$(mktemp -d 2>/dev/null)" || {
+      printf 'info: cannot compare Antigravity rules without a temporary directory: %s, %s\n' "$HOME/.gemini/AGENTS.md" "$HOME/.gemini/GEMINI.md"
+      return 0
+    }
+  else
+    split_dir="$(mktemp -d)" || return
   fi
-  split_dir="$(mktemp -d)" || return
   # 24,000バイト以内に収まる最後の「## 」見出しの前で分ける
   LC_ALL=C awk -v limit=24000 -v first="$split_dir/AGENTS.md" -v second="$split_dir/GEMINI.md" '
     { line[NR] = $0 }
