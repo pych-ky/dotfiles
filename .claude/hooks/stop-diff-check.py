@@ -220,7 +220,8 @@ def resolve_git_root(target_path: str | None) -> str | None:
     if not target_path:
         return None
     candidate = Path(target_path)
-    if not candidate.exists():
+    # 親フォルダごと作る書き込みに備え、実在するフォルダまでさかのぼる
+    while not candidate.exists():
         candidate = candidate.parent
     if not candidate.is_dir():
         return None
