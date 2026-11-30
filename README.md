@@ -153,7 +153,7 @@ Codex Custom Pets と Agent Skills のセットアップでは、対象リポジ
 
 ### コピーする設定
 
-Codex Browser Use・Codex CLI と Orca のプロファイル・Orca キー設定・Computer Use 常時許可一覧はリンクせずコピーする。
+Codex Browser Use・Codex CLI と Orca のプロファイル・Orca キー設定・Computer Use 常時許可一覧・`agy` 用に2つに分けた共通規約はリンクせずコピーする。
 
 - アプリ側の変更は、共通化する分だけ次回セットアップ前にリポジトリへ取り込む
 - Orca キー設定の反映後は、Orca のキーボード設定で再読み込みするか再起動する

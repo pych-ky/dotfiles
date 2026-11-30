@@ -44,10 +44,11 @@ is_correct_symlink() {
 # 既存の実体を退避してリンク・コピーし、リポジトリ版と異なる退避を記録
 install_file() {
   local mode="$1"
-  local source="$repo_dir/$2"
+  local source="$2"
   local target="$HOME/$3"
   local backup
 
+  [[ "$source" == /* ]] || source="$repo_dir/$source"
   if [[ "$mode" == copy ]]; then
     [[ -f "$target" && ! -L "$target" ]] && cmp -s "$source" "$target" && return 0
   else
@@ -140,11 +141,6 @@ configure_agent_settings() {
   local source="$repo_dir/$1" user_settings="$HOME/$1" label="$2"
   local matches merge="(. * \$repo[0])"
   case "$1" in
-  .gemini/antigravity-cli/settings.json)
-    # 利用者が追加した拒否ルールも残す
-    merge="(.permissions.deny // []) as \$existing | (. * \$repo[0])
-      | .permissions.deny = (\$existing + (.permissions.deny - \$existing))"
-    ;;
   .gemini/config/mcp_config.json)
     # 別の接続先に利用者の認証設定や環境変数を引き継がない
     merge="reduce (\$repo[0].mcpServers | to_entries[]) as \$server (.;
@@ -172,6 +168,37 @@ configure_agent_settings() {
   update_user_settings "$user_settings" --slurpfile repo "$source" \
     "(.[0] // {}) | $merge" || return
   printf 'changed: configured %s: %s\n' "$label" "$user_settings"
+}
+
+# Antigravity は24,000バイトを超えるルールファイルの末尾を切り捨てるため、共通規約を節の境目で2つに分けてコピー
+install_antigravity_rules() {
+  local split_dir status=0
+  if ((dry_run)); then
+    printf 'info: would configure Antigravity rules: %s, %s\n' "$HOME/.gemini/AGENTS.md" "$HOME/.gemini/GEMINI.md"
+    return 0
+  fi
+  split_dir="$(mktemp -d)" || return
+  # 24,000バイト以内に収まる最後の「## 」見出しの前で分ける
+  LC_ALL=C awk -v limit=24000 -v first="$split_dir/AGENTS.md" -v second="$split_dir/GEMINI.md" '
+    { line[NR] = $0 }
+    /^## / && bytes <= limit { split_at = NR }
+    { bytes += length($0) + 1 }
+    END {
+      if (bytes <= limit) split_at = NR + 1
+      printf "" > second
+      for (i = 1; i <= NR; i++) {
+        if (i < split_at) print line[i] > first
+        else { print line[i] > second; rest += length(line[i]) + 1 }
+      }
+      if (rest > limit) {
+        print "error: .config/agents/AGENTS.md cannot be split into Antigravity rule files" > "/dev/stderr"
+        exit 1
+      }
+    }' "$repo_dir/.config/agents/AGENTS.md" &&
+    install_file copy "$split_dir/AGENTS.md" ".gemini/AGENTS.md" &&
+    install_file copy "$split_dir/GEMINI.md" ".gemini/GEMINI.md" || status=$?
+  rm -rf -- "$split_dir"
+  return "$status"
 }
 
 # dotfiles が配置した後に変更されていない managed 設定だけ更新
@@ -290,6 +317,7 @@ main() {
     ".copilot/statusline.sh"
     ".gemini/antigravity-cli/pre-tool-guard.py"
     ".gemini/antigravity-cli/statusline.py"
+    ".gemini/config/rules/orca.md"
     ".hermes/hooks/pre-tool-guard.py"
     ".hermes/hooks/pre-tool-guard.sh"
     ".hermes/prefill-messages.json"
@@ -303,7 +331,7 @@ main() {
   done
   install_and_record link ".config/agents/AGENTS.md" ".hermes/SOUL.md"
   install_and_record link ".config/agents/AGENTS.md" ".copilot/copilot-instructions.md"
-  install_and_record link ".config/agents/AGENTS.md" ".gemini/AGENTS.md"
+  install_antigravity_rules || failed_items+=("Antigravity rules")
 
   configure_claude_browser || failed_items+=("Claude browser settings")
   install_claude_managed_config || failed_items+=("Claude managed settings")

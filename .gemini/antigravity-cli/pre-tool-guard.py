@@ -22,8 +22,8 @@ def inspect_tool(guard, event):
         raise guard.Denied("Antigravity への依頼の自動実行は許可していません。")
     else:
         path_key = {
-            "view_file": "AbsolutePath", "grep_search": "SearchPath",
-            "write_to_file": "TargetFile", "replace_file_content": "TargetFile",
+            "view_file": "AbsolutePath", "read_file": "Path", "grep_search": "SearchPath",
+            "write_to_file": "TargetFile", "edit_file": "Path", "replace_file_content": "TargetFile",
             "multi_replace_file_content": "TargetFile",
         }[tool]
         target = args[path_key]

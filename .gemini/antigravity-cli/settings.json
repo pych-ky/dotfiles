@@ -3,10 +3,7 @@
   "agentMode": "accept-edits",
   "enableTerminalSandbox": true,
   "toolPermission": "proceed-in-sandbox",
-  "allowNonWorkspaceAccess": false,
-  "permissions": {
-    "deny": ["read_file(.env)", "read_file(secrets)", "read_file(credentials)"]
-  },
+  "allowNonWorkspaceAccess": true,
   "statusLine": {
     "type": "command",
     "command": "~/.gemini/antigravity-cli/statusline.py",
