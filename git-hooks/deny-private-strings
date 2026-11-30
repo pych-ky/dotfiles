@@ -176,18 +176,19 @@ scan_pre_commit() {
   return 0
 }
 
-# 不正バイトによる照合漏れと awk の NUL 以後の切り捨てを防止
-normalize_push_text() {
+# push 対象を正規化し、非公開パターンに一致する行を抽出
+matching_push_lines() {
   local python
   # 作業場所の mise 設定に依存せず Python を選択
   python="$(mise -C "$HOME" which python3 2>/dev/null)" || python=python3
+  # 不正バイトによる照合漏れと awk の NUL 以後の切り捨てを防止
   "$python" -c '
 import sys
 
 for line in sys.stdin.buffer:
     text = line.decode("utf-8", errors="replace").replace("\0", "\n")
     sys.stdout.buffer.write(text.encode("utf-8"))
-'
+' | { grep -aiF -f <(patterns) || [[ $? == 1 ]]; }
 }
 
 # NUL 区切りの変更後パスと Git object の検査
@@ -202,8 +203,7 @@ scan_push_postimages() {
     IFS= read -r -d '' path || return 1
     [[ -n "$path" ]] || return 1
 
-    printf '%s\n' "$path" | normalize_push_text |
-      { grep -aiF -f <(patterns) || [[ $? == 1 ]]; } || return 1
+    printf '%s\n' "$path" | matching_push_lines || return 1
 
     {
       case "$new_mode" in
@@ -215,8 +215,7 @@ scan_push_postimages() {
         ;;
       *) return 1 ;;
       esac
-    } | normalize_push_text | { grep -aiF -f <(patterns) || [[ $? == 1 ]]; } |
-      filter_public_origins || return 1
+    } | matching_push_lines | filter_public_origins || return 1
   done
 
   [[ -z "$record" ]]
@@ -264,8 +263,7 @@ scan_pre_push() {
       hit="$(
         git show -s --format='%B' --no-color --no-show-signature \
           "$commit" -- 2>/dev/null |
-          normalize_push_text |
-          { grep -aiF -f <(patterns) || [[ $? == 1 ]]; } |
+          matching_push_lines |
           filter_public_origins
       )" || return 1
       [[ -n "$hit" ]] &&

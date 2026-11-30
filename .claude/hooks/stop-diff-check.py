@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """エージェント終了時の不要差分検査"""
 
+from __future__ import annotations
+
 import codecs
 import fcntl
 import hashlib
@@ -229,10 +231,10 @@ def resolve_git_root(target_path: str | None) -> str | None:
     return str(Path(root).resolve()) if root else None
 
 
-def extract_candidate_roots(payload: dict) -> list[str]:
+def extract_candidate_roots(payload: dict, workspace_paths: tuple[str, ...] = ()) -> list[str]:
     """イベント入力から関連する Git ルート候補を抽出"""
     cwd = payload.get("cwd") or ""
-    candidates: list[str] = []
+    candidates = list(workspace_paths)
     if cwd:
         candidates.append(cwd)
 
@@ -241,9 +243,7 @@ def extract_candidate_roots(payload: dict) -> list[str]:
         for key in ("file_path", "path", "notebook_path"):
             val = tool_input.get(key)
             if isinstance(val, str) and val:
-                expanded = os.path.expanduser(val)
-                full = expanded if os.path.isabs(expanded) else os.path.join(cwd, expanded)
-                candidates.append(full)
+                candidates.append(os.path.join(cwd, os.path.expanduser(val)))
         command = tool_input.get("command")
         # Codex の apply_patch は tool_input.command にパッチ本文を渡す
         patch_targets = (
@@ -252,8 +252,7 @@ def extract_candidate_roots(payload: dict) -> list[str]:
             else []
         )
         for target in patch_targets:
-            expanded = os.path.expanduser(target.strip())
-            candidates.append(expanded if os.path.isabs(expanded) else os.path.join(cwd, expanded))
+            candidates.append(os.path.join(cwd, os.path.expanduser(target.strip())))
         if isinstance(command, str) and command and not patch_targets:
             try:
                 tokens = shlex.split(command, posix=True)
@@ -262,13 +261,11 @@ def extract_candidate_roots(payload: dict) -> list[str]:
             for idx, token in enumerate(tokens[:40]):
                 if token in ("-C", "cd") and idx + 1 < len(tokens):
                     target = os.path.expanduser(tokens[idx + 1])
-                    full = target if os.path.isabs(target) else os.path.join(cwd, target)
-                    candidates.append(full)
-                elif token.startswith(("/", "~/", "./", "../")) or "/" in token:
+                    candidates.append(os.path.join(cwd, target))
+                elif "/" in token:
                     cleaned = os.path.expanduser(token.strip("\"'();|&"))
                     if cleaned and not cleaned.startswith("-"):
-                        full = cleaned if os.path.isabs(cleaned) else os.path.join(cwd, cleaned)
-                        candidates.append(full)
+                        candidates.append(os.path.join(cwd, cleaned))
 
     roots: list[str] = []
     dir_roots: dict[str, str | None] = {}
@@ -294,6 +291,16 @@ def inside_repo(repo_root: str, target: Path) -> bool:
     root = Path(repo_root).resolve()
     resolved = target.resolve()
     return resolved.is_relative_to(root) and not SENSITIVE_PATH_RE.search(str(resolved.relative_to(root)))
+
+
+def read_scan_lines(repo_root: str, target: Path) -> list[str] | None:
+    """検査対象のファイルを行単位で読み込み、対象外または読み取り失敗なら None を返す"""
+    try:
+        if inside_repo(repo_root, target) and target.stat().st_size <= MAX_SCAN_BYTES:
+            return target.read_text(encoding="utf-8", errors="surrogateescape").splitlines()
+    except OSError:
+        pass
+    return None
 
 
 def file_state_digest(repo_root: str, rel_path: str) -> str:
@@ -359,31 +366,25 @@ def parse_zero_context_diff(diff_text: str) -> dict[str, list[tuple[list[str], l
     """unified=0 の Git diff をファイルごとの hunk 一覧へ分解"""
     files: dict[str, list[tuple[list[str], list[str]]]] = {}
     current_file: str | None = None
-    removed: list[str] | None = None
-    added: list[str] | None = None
+    hunk: tuple[list[str], list[str]] | None = None
 
     for line in diff_text.splitlines():
         if line.startswith("diff --git "):
-            if current_file is not None and removed is not None and added is not None:
-                files.setdefault(current_file, []).append((removed, added))
             current_file = None
-            removed = None
-            added = None
-        elif line.startswith("+++ ") and removed is None:
+            hunk = None
+        elif line.startswith("+++ ") and hunk is None:
             current_file = diff_header_path(line[4:])
         elif line.startswith("@@ "):
-            if current_file is not None and removed is not None and added is not None:
-                files.setdefault(current_file, []).append((removed, added))
-            removed = []
-            added = []
-        elif removed is not None and added is not None:
+            hunk = ([], [])
+            if current_file is not None:
+                files.setdefault(current_file, []).append(hunk)
+        elif hunk is not None:
+            removed, added = hunk
             if line.startswith("-"):
                 removed.append(line[1:])
             elif line.startswith("+"):
                 added.append(line[1:])
 
-    if current_file is not None and removed is not None and added is not None:
-        files.setdefault(current_file, []).append((removed, added))
     return files
 
 
@@ -491,6 +492,17 @@ def is_directive_comment(line: str) -> bool:
     return bool(DIRECTIVE_COMMENT_RE.match(line.strip()))
 
 
+def existing_comments_changed(removed: list[str], added: list[str], style: str) -> bool:
+    """差分に既存コメントの変更・削除があるか判定"""
+    removed_comments = [line.strip() for line in removed if is_full_line_comment(line, style)]
+    if not removed_comments:
+        return False
+    # インデント調整だけの移動と、対象コードごとの削除は除外する
+    if any(line.strip() for line in added):
+        return removed_comments != [line.strip() for line in added if is_full_line_comment(line, style)]
+    return all(is_full_line_comment(line, style) for line in removed if line.strip())
+
+
 def repo_owner_kind(repo_root: str) -> str:
     """origin URL から判定したリポジトリ所有区分（personal / other / unknown）"""
     res = run_git(repo_root, ["config", "--get", "remote.origin.url"])
@@ -519,11 +531,8 @@ def existing_comment_density_low(repo_root: str, rel_path: str, style: str, adde
     nonblank_total = 0
     existing_comments = 0
     for candidate in candidates:
-        try:
-            if not inside_repo(repo_root, candidate) or candidate.stat().st_size > MAX_SCAN_BYTES:
-                continue
-            lines = candidate.read_text(encoding="utf-8", errors="surrogateescape").splitlines()
-        except OSError:
+        lines = read_scan_lines(repo_root, candidate)
+        if lines is None:
             continue
         for line in lines:
             if not line.strip():
@@ -615,6 +624,18 @@ def moved_new_files(
     return moved
 
 
+def lines_since_baseline(lines: list[str], sign: str, baseline: Counter[str]) -> list[str]:
+    """作業前の差分と一致する行を同じ出現回数だけ除く"""
+    remaining = []
+    for line in lines:
+        key = sign + sha256_text(line)
+        if baseline[key] > 0:
+            baseline[key] -= 1
+        else:
+            remaining.append(line)
+    return remaining
+
+
 def analyze_repo_turn_diff(repo_root: str, baseline: dict) -> list[str]:
     """基準状態からの差分を検査し、確認が必要な指摘文を列挙"""
     if baseline.get("unavailable"):
@@ -668,7 +689,7 @@ def analyze_repo_turn_diff(repo_root: str, baseline: dict) -> list[str]:
     personal_test_files: list[str] = []
     modified_doc_files: list[str] = []
     new_doc_files: list[str] = []
-    code_changed_count = 0
+    code_changed = False
 
     for rel_path in sorted(changed_paths):
         xy, _, orig_path = status_entries[rel_path]
@@ -684,13 +705,10 @@ def analyze_repo_turn_diff(repo_root: str, baseline: dict) -> list[str]:
 
         net_hunks: list[tuple[list[str], list[str]]] = []
         if is_untracked:
-            target = Path(repo_root) / rel_path
-            try:
-                if inside_repo(repo_root, target) and target.stat().st_size <= MAX_SCAN_BYTES:
-                    lines = target.read_text(encoding="utf-8", errors="surrogateescape").splitlines()
-                    net_hunks.append(([], lines))
-            except OSError:
+            lines = read_scan_lines(repo_root, Path(repo_root) / rel_path)
+            if lines is None:
                 continue
+            net_hunks.append(([], lines))
         else:
             raw_hunks = diff_map.get(rel_path, [])
             base_hunks = Counter(file_hunks.get(path_key, {}))
@@ -700,20 +718,8 @@ def analyze_repo_turn_diff(repo_root: str, baseline: dict) -> list[str]:
                 if base_hunks[h_sig] > 0:
                     base_hunks[h_sig] -= 1
                     continue
-                net_removed: list[str] = []
-                for line in removed:
-                    l_key = f"-{sha256_text(line)}"
-                    if base_lines[l_key] > 0:
-                        base_lines[l_key] -= 1
-                    else:
-                        net_removed.append(line)
-                net_added: list[str] = []
-                for line in added:
-                    l_key = f"+{sha256_text(line)}"
-                    if base_lines[l_key] > 0:
-                        base_lines[l_key] -= 1
-                    else:
-                        net_added.append(line)
+                net_removed = lines_since_baseline(removed, "-", base_lines)
+                net_added = lines_since_baseline(added, "+", base_lines)
                 if net_removed or net_added:
                     net_hunks.append((net_removed, net_added))
 
@@ -727,12 +733,9 @@ def analyze_repo_turn_diff(repo_root: str, baseline: dict) -> list[str]:
                 modified_doc_files.append(rel_path)
             continue
 
-        first_line = ""
         first_added = net_hunks[0][1]
-        if first_added:
-            first_line = first_added[0]
-        style = comment_style(rel_path, first_line)
-        code_changed_count += 1
+        style = comment_style(rel_path, first_added[0] if first_added else "")
+        code_changed = True
 
         is_test_file = bool(TEST_PATH_RE.search(rel_path))
         if owner_kind == "personal" and is_test_file and any(added for _, added in net_hunks):
@@ -748,17 +751,8 @@ def analyze_repo_turn_diff(repo_root: str, baseline: dict) -> list[str]:
         added_comments_all: list[str] = []
 
         for removed, added in net_hunks:
-            removed_comments = [line for line in removed if is_full_line_comment(line, style)]
-            removed_code = [line for line in removed if line.strip() and not is_full_line_comment(line, style)]
-            added_comments = [line for line in added if is_full_line_comment(line, style)]
-            added_code = [line for line in added if line.strip() and not is_full_line_comment(line, style)]
-
-            # インデント調整だけの移動と、対象コードごとの削除は除外する
-            if removed_comments:
-                same_text = [c.strip() for c in removed_comments] == [c.strip() for c in added_comments]
-                pure_block_deletion = not added_code and not added_comments and len(removed_code) >= 1
-                if not same_text and not pure_block_deletion and not is_untracked:
-                    file_existing_comment_changed = True
+            if not is_untracked and existing_comments_changed(removed, added, style):
+                file_existing_comment_changed = True
 
             consecutive_comments = 0
             for line in added:
@@ -798,44 +792,43 @@ def analyze_repo_turn_diff(repo_root: str, baseline: dict) -> list[str]:
 
     repo_label = Path(repo_root).name
     findings: list[str] = []
-    if existing_comment_files:
-        joined = ", ".join(f"{repo_label}/{p}" for p in existing_comment_files[:5])
-        findings.append(
-            f"既存コメントの変更・削除 ({joined}): 対象処理の挙動・条件が変わっていない言い換えや、有効な理由コメントの削除は元に戻す"
+
+    def add_finding(paths: list[str], title: str, advice: str) -> None:
+        """該当ファイルを先頭5件まで添えて指摘を追加"""
+        if paths:
+            joined = ", ".join(f"{repo_label}/{path}" for path in paths[:5])
+            findings.append(f"{title} ({joined}): {advice}")
+
+    add_finding(
+        existing_comment_files, "既存コメントの変更・削除",
+        "対象処理の挙動・条件が変わっていない言い換えや、有効な理由コメントの削除は元に戻す",
+    )
+    add_finding(
+        history_comment_files, "変更経緯・前後比較コメントの追加",
+        "変更理由・旧実装との比較・PR向けの説明はコード内コメントに書かない",
+    )
+    add_finding(
+        multiline_comment_files, "3行以上の連続コメント追加",
+        "自明な説明を削り、周辺ファイル（個人所有リポジトリは役割1行＋必要時のみ理由1行）の粒度に絞る",
+    )
+    add_finding(
+        low_density_comment_files, "コメントの少ない他者・組織リポジトリへのコメント追加",
+        "同種既存ファイルのコメント有無・密度に合わせ、不要なコメントを削る",
+    )
+    if code_changed:
+        add_finding(
+            modified_doc_files, "コード変更と同時の文書更新",
+            "明示依頼がある場合、または今回の変更で既存の記載が事実と食い違う箇所だけを残し、未依頼の追記は戻す",
         )
-    if history_comment_files:
-        joined = ", ".join(f"{repo_label}/{p}" for p in history_comment_files[:5])
-        findings.append(
-            f"変更経緯・前後比較コメントの追加 ({joined}): 変更理由・旧実装との比較・PR向けの説明はコード内コメントに書かない"
-        )
-    if multiline_comment_files:
-        joined = ", ".join(f"{repo_label}/{p}" for p in multiline_comment_files[:5])
-        findings.append(
-            f"3行以上の連続コメント追加 ({joined}): 自明な説明を削り、周辺ファイル（個人所有リポジトリは役割1行＋必要時のみ理由1行）の粒度に絞る"
-        )
-    if low_density_comment_files:
-        joined = ", ".join(f"{repo_label}/{p}" for p in low_density_comment_files[:5])
-        findings.append(
-            f"コメントの少ない他者・組織リポジトリへのコメント追加 ({joined}): 同種既存ファイルのコメント有無・密度に合わせ、不要なコメントを削る"
-        )
-    if code_changed_count > 0 and modified_doc_files:
-        joined = ", ".join(f"{repo_label}/{p}" for p in modified_doc_files[:5])
-        findings.append(
-            f"コード変更と同時の文書更新 ({joined}): 明示依頼がある場合、または今回の変更で既存の記載が事実と食い違う箇所だけを残し、未依頼の追記は戻す"
-        )
-    if new_doc_files:
-        joined = ", ".join(f"{repo_label}/{p}" for p in new_doc_files[:5])
-        findings.append(
-            f"新規 Markdown ファイルの作成 ({joined}): 明示依頼のない計画・メモ・要約ファイルなら削除する"
-        )
-    if personal_test_files:
-        joined = ", ".join(f"{repo_label}/{p}" for p in personal_test_files[:5])
-        findings.append(
-            f"個人所有リポジトリでのテスト追加・更新 ({joined}): 明示依頼がない実装後のユニットテスト追加は行わず、E2Eで見逃す具体的失敗モードの事前列挙がない分離テストは削る"
-        )
-    if debug_files:
-        joined = ", ".join(f"{repo_label}/{p}" for p in debug_files[:5])
-        findings.append(f"デバッグ出力・ブレークポイントの残存候補 ({joined}): 依頼外のデバッグ記述なら削除する")
+    add_finding(
+        new_doc_files, "新規 Markdown ファイルの作成",
+        "明示依頼のない計画・メモ・要約ファイルなら削除する",
+    )
+    add_finding(
+        personal_test_files, "個人所有リポジトリでのテスト追加・更新",
+        "明示依頼がない実装後のユニットテスト追加は行わず、E2Eで見逃す具体的失敗モードの事前列挙がない分離テストは削る",
+    )
+    add_finding(debug_files, "デバッグ出力・ブレークポイントの残存候補", "依頼外のデバッグ記述なら削除する")
     return findings
 
 
@@ -848,14 +841,74 @@ def collect_turn_findings(state: dict) -> list[str]:
     return findings
 
 
-def handle_event(payload: dict) -> dict | None:
+def remember_candidate_roots(session_id: str, roots: list[str]) -> None:
+    """セッションで初めて触るリポジトリの基準を記録"""
+    state = load_state(session_id)
+    repos = state.setdefault("repos", {})
+    new_roots = [root for root in roots if root not in repos]
+    if new_roots:
+        for root in new_roots:
+            repos[root] = snapshot_repo(root)
+        save_state(session_id, state)
+
+
+def handle_event(payload: dict, *, antigravity: bool = False) -> dict | None:
     """セッションごとに排他してフックイベントを処理"""
-    session_id = payload.get("session_id")
+    session_id = payload.get("conversationId" if antigravity else "session_id")
     if not isinstance(session_id, str) or not session_id:
         return None
+    if antigravity:
+        session_id = f"antigravity:{session_id}"
     prune_stale_states(state_dir_path())
     with acquire_session_lock(session_id):
+        if antigravity:
+            return process_antigravity_event(session_id, payload)
         return process_event(payload.get("hook_event_name"), session_id, payload)
+
+
+def process_antigravity_event(session_id: str, payload: dict) -> dict:
+    """Antigravity のイベントで基準を保持し、終了時の指摘を返す"""
+    event = payload.get("hookEventName")
+    if event is None:
+        if "terminationReason" in payload:
+            event = "Stop"
+        elif "toolCall" in payload:
+            event = "PreToolUse"
+        elif "invocationNum" in payload:
+            event = "PreInvocation"
+
+    if event == "Stop":
+        if payload.get("fullyIdle") is not True:
+            return {}
+        if payload.get("terminationReason") == "model_stop":
+            decision = process_event("Stop", session_id, {})
+            if decision:
+                return {"decision": "continue", "reason": decision["reason"]}
+        save_state(session_id, {"repos": {}})
+        return {}
+
+    if event not in ("PreInvocation", "PreToolUse"):
+        return {}
+    # PreInvocation はモデル呼び出しごとに発生するため、同じターンの基準を上書きしない
+    paths = payload.get("workspacePaths")
+    workspaces = tuple(
+        path for path in paths if isinstance(path, str) and os.path.isabs(path)
+    ) if isinstance(paths, list) else ()
+    tool_call = payload.get("toolCall")
+    args = tool_call.get("args") if isinstance(tool_call, dict) else None
+    args = args if isinstance(args, dict) else {}
+    cwd = payload.get("cwd")
+    if not isinstance(cwd, str) or not os.path.isabs(cwd):
+        cwd = workspaces[0] if workspaces else ""
+    tool_cwd = args.get("Cwd")
+    if isinstance(tool_cwd, str) and (cwd or os.path.isabs(tool_cwd)):
+        cwd = os.path.join(cwd, tool_cwd)
+    tool_payload = {
+        "cwd": cwd,
+        "tool_input": {"command": args.get("CommandLine"), "file_path": args.get("TargetFile")},
+    }
+    remember_candidate_roots(session_id, extract_candidate_roots(tool_payload, workspaces))
+    return {"decision": "allow"} if event == "PreToolUse" else {}
 
 
 def process_event(event: object, session_id: str, payload: dict) -> dict | None:
@@ -871,15 +924,7 @@ def process_event(event: object, session_id: str, payload: dict) -> dict | None:
         return None
 
     if event == "PreToolUse":
-        state = load_state(session_id)
-        repos = state.setdefault("repos", {})
-        updated = False
-        for root in extract_candidate_roots(payload):
-            if root not in repos:
-                repos[root] = snapshot_repo(root)
-                updated = True
-        if updated:
-            save_state(session_id, state)
+        remember_candidate_roots(session_id, extract_candidate_roots(payload))
         return None
 
     if event == "Stop":
@@ -915,7 +960,8 @@ def process_event(event: object, session_id: str, payload: dict) -> dict | None:
             "終了前の差分検査で、過剰記述・不要変更の候補が見つかりました。"
             "この回に自分が加えた変更のうち、元の依頼にない不要なものだけを元に戻してください。"
             "候補には、利用者やほかの人の変更、git で取り込んだ内容、移動しただけのファイルが含まれることがあり、それらは戻しません。"
-            "戻すものがなければ、この検査には触れずに終了してください。\n"
+            "最終回答では、元の依頼全体の結果と残件を先に報告してください。"
+            "手直しした場合はその内容を末尾で補足し、戻すものがなければこの検査には触れないでください。\n"
             f"{bullet_lines}"
         )
         return {"decision": "block", "reason": reason}
@@ -925,14 +971,15 @@ def process_event(event: object, session_id: str, payload: dict) -> dict | None:
 
 def main() -> int:
     """標準入力のフック JSON を処理し、必要時だけ判定結果を出力"""
+    antigravity = sys.argv[1:] == ["--antigravity"]
     try:
-        decision = handle_event(json.load(sys.stdin))
-        if decision is not None:
-            json.dump(decision, sys.stdout, ensure_ascii=False)
-            sys.stdout.write("\n")
+        decision = handle_event(json.load(sys.stdin), antigravity=antigravity)
+        if decision is not None or antigravity:
+            print(json.dumps(decision or {}, ensure_ascii=False))
     except Exception:
         # 差分検査の内部障害でエージェントの進行を止めない
-        return 0
+        if antigravity:
+            print("{}")
     return 0
 
 

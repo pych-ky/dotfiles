@@ -3,7 +3,7 @@
     "aider": "",
     "amp": "",
     "ante": "",
-    "antigravity": "",
+    "antigravity": "--model gemini-4-neon-xhigh",
     "autohand": "",
     "claude": "--model 'claude-opus-5-5[1m]'",
     "claude-agent-teams": "",
@@ -11,7 +11,7 @@
     "codex": "--ask-for-approval on-request --no-daemon --profile orca --model gpt-6.2-sol -c model_reasoning_effort=\"xhigh\"",
     "command-code": "",
     "continue": "",
-    "copilot": "--yolo --model gemini-4-neon --reasoning-effort high",
+    "copilot": "--yolo --model gemini-4-neon --reasoning-effort xhigh",
     "crush": "",
     "cursor": "",
     "devin": "",
@@ -36,7 +36,7 @@
     "copilot": {
       "model": "gemini-4-neon",
       "options": {
-        "effort": "high"
+        "effort": "xhigh"
       }
     }
   },

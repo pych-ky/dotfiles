@@ -14,6 +14,22 @@ local function home_end(key, scroll)
   end)
 end
 
+-- スクロールバック全体を選択し、通常モードへ戻す
+local function select_scrollback(window, pane)
+  -- overlay を解決し直すため CopyMode 起動と操作を分ける
+  window:perform_action(act.ActivateCopyMode, pane)
+  window:perform_action(
+    act.Multiple({
+      act.CopyMode("ClearSelectionMode"),
+      act.CopyMode("MoveToScrollbackTop"),
+      act.CopyMode({ SetSelectionMode = "Line" }),
+      act.CopyMode("MoveToScrollbackBottom"),
+      act.CopyMode("Close"),
+    }),
+    pane
+  )
+end
+
 return {
   enable_kitty_keyboard = true,
   keys = {
@@ -63,21 +79,7 @@ return {
     {
       key = "a",
       mods = "CMD",
-      -- スクロールバック全体を選択し、通常モードへ戻す
-      -- overlay を解決し直すため CopyMode 起動と操作を分ける
-      action = wezterm.action_callback(function(window, pane)
-        window:perform_action(act.ActivateCopyMode, pane)
-        window:perform_action(
-          act.Multiple({
-            act.CopyMode("ClearSelectionMode"),
-            act.CopyMode("MoveToScrollbackTop"),
-            act.CopyMode({ SetSelectionMode = "Line" }),
-            act.CopyMode("MoveToScrollbackBottom"),
-            act.CopyMode("Close"),
-          }),
-          pane
-        )
-      end),
+      action = wezterm.action_callback(select_scrollback),
     },
     {
       key = "d",

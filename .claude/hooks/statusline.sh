@@ -3,23 +3,14 @@
 
 set -euo pipefail
 
-input_cwd=''
-input_model_name=''
-input_effort=''
-input_context_used=''
-input_context_input_tokens=''
-input_context_window_size=''
-input_five_hour_limit=''
-input_weekly_limit=''
-input_fast_mode=''
-
 # 表示用 JSON フィールドの読み込み
 read_input_json() {
   local field
 
   for field in cwd model_name effort context_used context_input_tokens context_window_size \
     five_hour_limit weekly_limit fast_mode; do
-    IFS= read -r -d '' "input_$field" || break
+    # 入力が尽きた後も空値を設定
+    IFS= read -r -d '' "input_$field" || true
   done < <(
     jq -j '
       .workspace.current_dir,
@@ -38,8 +29,10 @@ read_input_json() {
 
 # Codex の status_line と同じ表示項目を列挙
 read_status_items() {
-  sed -n '/^[[:space:]]*status_line[[:space:]]*=/,/^[[:space:]]*]/p' /etc/codex/config.toml |
-    sed 's/#.*//' |
+  sed -n '/^[[:space:]]*status_line[[:space:]]*=/,/^[[:space:]]*]/ {
+    s/#.*//
+    p
+  }' /etc/codex/config.toml |
     grep -o '"[^"]*"' |
     tr -d '"'
 }
@@ -48,10 +41,8 @@ read_status_items() {
 format_directory_display() {
   local dir="$1"
 
-  if [[ "$dir" == "$HOME" ]]; then
-    printf '~'
-  elif [[ "$dir" == "$HOME"/* ]]; then
-    printf '%s/%s' '~' "${dir#"$HOME"/}"
+  if [[ "$dir" == "$HOME" || "$dir" == "$HOME"/* ]]; then
+    printf '~%s' "${dir#"$HOME"}"
   else
     printf '%s' "$dir"
   fi
@@ -111,6 +102,8 @@ main() {
     "$HOME/.orca/agent-hooks/claude-statusline.sh" <<<"$input" >/dev/null 2>&1 || true
   fi
 
+  local input_cwd input_model_name input_effort input_context_used input_context_input_tokens input_context_window_size
+  local input_five_hour_limit input_weekly_limit input_fast_mode
   read_input_json "$input"
 
   local cwd="${input_cwd:-$PWD}"

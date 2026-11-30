@@ -63,11 +63,10 @@ record_skip() {
 run_optional_setup() {
   local label="$1"
   shift
-  local status=0
 
-  "$@" || status=$?
+  "$@" && return 0
+  local status=$?
   case "$status" in
-  0) ;;
   3) skipped_steps+=("$label (see reason above)") ;;
   *) record_failure "$label" "$status" ;;
   esac
@@ -131,10 +130,9 @@ setup_homebrew_and_bundle() {
 # ログイン項目を設定
 setup_login_items() {
   local login_item_app
-  local system_events_status=0
 
   # 起動直後の -600 だけ再試行
-  osascript <<'APPLESCRIPT' || system_events_status=$?
+  osascript <<'APPLESCRIPT' || {
 repeat with attempt from 1 to 3
   try
     tell application "System Events"
@@ -148,10 +146,9 @@ repeat with attempt from 1 to 3
   end try
 end repeat
 APPLESCRIPT
-  if ((system_events_status != 0)); then
-    record_failure 'launch System Events' "$system_events_status" || return
+    record_failure 'launch System Events' "$?" || return
     return 0
-  fi
+  }
 
   # サービス常駐アプリと休止中の Typeless はログイン項目から外す
   for login_item_app in \
@@ -223,7 +220,7 @@ setup_codex_plugins() {
   local status
 
   # codex plugin は全プラグインの一覧の取り直しで1分以上かかることがあるため、導入済みは保存先の版フォルダで判定する
-  ! compgen -G "${CODEX_HOME:-$HOME/.codex}/plugins/cache/openai-curated-remote/linear/*/" >/dev/null || return 0
+  compgen -G "${CODEX_HOME:-$HOME/.codex}/plugins/cache/openai-curated-remote/linear/*/" >/dev/null && return 0
 
   plugins="$(codex plugin list --json)" || {
     record_failure 'Codex plugin list' "$?"
@@ -233,13 +230,11 @@ setup_codex_plugins() {
     return 0
   fi
 
-  if install_output="$(codex plugin add --json linear@openai-curated-remote)"; then
-    return 0
-  else
+  install_output="$(codex plugin add --json linear@openai-curated-remote)" || {
     status=$?
     [[ -z "$install_output" ]] || printf '%s\n' "$install_output" >&2
     record_failure 'Codex plugin: linear@openai-curated-remote' "$status"
-  fi
+  }
 }
 
 # 非公開設定を取得・適用

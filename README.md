@@ -8,48 +8,134 @@ macOS・シェル・開発ツール・AI エージェントの個人用設定。
 - スクリプトには `sudo` を付けない
 
 ```sh
-git clone <このリポジトリ> && cd dotfiles
-./bootstrap.sh
+git clone https://github.com/pych-ky/dotfiles.git &&
+  cd dotfiles &&
+  ./bootstrap.sh
 ```
 
 多くの設定はリンクされ、リポジトリの編集がそのまま実環境へ反映される。
 macOS 設定の一部は再ログイン後に反映される。
+一括セットアップが完了したら[手動セットアップ](#手動セットアップ)へ進む。
 
-- 完了後は[手動セットアップ](#手動セットアップ)を行う
+## 手動セットアップ
+
+### macOS のシステム設定
+
+- システム設定 > プライバシーとセキュリティ
+  - 必要なアプリにフルディスクアクセス・アクセシビリティ・入力監視を許可
+  - ログイン項目の登録には、オートメーションで System Events を許可
+- システム設定 > 一般 > ログイン項目と拡張機能
+  - 「ログイン時に開く」: Stats の登録を確認
+  - 「アプリのバックグラウンドでのアクティビティ」: Karabiner・Logi Options+・Logitech Inc をオン
+  - 拡張機能 > Driver Extensions: Karabiner DriverKit VirtualHIDDevice をオン
+- システム設定 > メニューバー: アプリの表示を許可
+- メニューバーの日本語入力メニュー > ユーザ辞書を編集
+  - `しかく` → `■` / `ほし` → `★` / `やじるし` → `→` / `かっこ` → `「」` を登録
+
+### Aqua Voice
+
+- 初回起動時にログインし、マイク・アクセシビリティの利用を許可する
+- 「設定 > キーバインド」の「音声入力」に左 Control＋左 Option、「ハンズフリーで音声入力」に `F13` を割り当てる
+- 「設定 > 一般 > フローティングバーを表示」をオフにする
+- 「設定 > オーディオ > サウンド > バックグラウンドオーディオをミュート」をオフにする
+- 「設定 > 音声入力 > ディープコンテキスト」をオンにする
+
+### Muse
+
+[公式配布](https://ai.meta.com/muse/download/)からダウンロードし、`Muse.app` を `/Applications` に配置する。
+Homebrew 版は署名付き URL に対応できず無効化されている。
+
+### Zoom の画面共有
+
+3440×1440 の画面で共有範囲を Rectangle の「右 2/3」に合わせるには、Zoom を終了してから実行する。
+
+```sh
+defaults write ZoomChat AS -dict-add lastsharerect '1149,0,2290,1345'
+```
+
+### Logi Options+
+
+1. マウスの共通設定で、既定の「戻る」に `End`、「進む」に `Home` を割り当てる
+2. Orca のアプリ別設定で「戻る」に「末尾に移動」(`Ctrl+End` → `Cmd+↓`)、「進む」に「先頭に移動」(`Ctrl+Home` → `Cmd+↑`) のマクロを追加する
+3. 各マクロの各キー操作直前に `21ms` の待機を入れる
+
+### キーボード
+
+- 外付けキーボードは Mac モードを使う
+
+#### Keychron K8 Pro のレイアウト
+
+1. USB 接続し、本体を Cable・Mac モードにする
+2. [VIA](https://usevia.app/) の Save + Load で[レイアウト](macos/keychron_k8_pro_ansi_rgb.layout.json)を読み込む
+   - 機種定義が必要なら、[Keychron 公式配布](https://www.keychron.com/pages/firmware-and-json-files-of-the-keychron-qmk-k-pro-and-k-max-series-keyboards)の K8 Pro ANSI RGB v1.7 を使う
+3. Karabiner の Keychron 機器設定で Simple Modifications を空にする
+4. 左 Ctrl 位置でのコピー、かな・英数、F13、Fn 音量操作を確認する
+
+### Claude Code のブラウザ連携
+
+#### Claude in Chrome
+
+1. Edge で Chrome ウェブストアから [Claude 拡張機能](https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn) を追加し、Claude Code と同じアカウント・組織でログインする
+2. Claude Code で `/chrome` を実行し、既定で有効にする項目を選ぶ
+   - 初回に拡張機能が検出されなければ Edge を再起動する
+
+#### Playwright MCP
+
+- Claude Code の初回起動後、`claude plugin install playwright@claude-plugins-official --scope user` で導入する
+- Chrome 用は `claude mcp add --scope user playwright-chrome -- npx @playwright/mcp@latest --cdp-endpoint=chrome` で登録する
+- Edge の `edge://inspect/#remote-debugging` で「Allow remote debugging for this browser instance」を有効にする
+- Chrome を使う場合は `chrome://inspect/#remote-debugging` でも同じ項目を有効にする
+- 接続時にブラウザの確認ダイアログが表示されたら、接続を許可する
+
+### GitHub Copilot CLI の Playwright MCP
+
+- Edge 用は `copilot mcp add playwright -- npx @playwright/mcp@latest --cdp-endpoint=msedge` で登録する
+- Chrome 用は `copilot mcp add playwright-chrome -- npx @playwright/mcp@latest --cdp-endpoint=chrome` で登録する
 
 ## 個別セットアップ
 
 ### Homebrew パッケージ
 
+Brewfile にある未導入のパッケージを導入する。
+
 ```sh
 brew bundle --no-upgrade --file=macos/Brewfile
+```
+
+導入済みパッケージも更新する。
+
+```sh
 brew bundle upgrade --file=macos/Brewfile
 ```
 
 ### シンボリックリンク
 
+まず配置内容を確認する。
+
 ```sh
 ./scripts/link-dotfiles.sh --dry-run
+```
+
+差異があれば、端末の変更をリポジトリや `~/.zshrc.local` などへ取り込んでから配置する。
+
+```sh
 ./scripts/link-dotfiles.sh
 ```
 
-- 事前確認で差異があれば、端末の変更をリポジトリや `~/.zshrc.local` などへ統合してから実行する
-
 ### 共通設定
 
-```sh
-./scripts/setup-git.sh
-./scripts/setup-macos.sh
-./scripts/setup-typeless.sh
-./scripts/setup-orca.sh
-./scripts/setup-menubar.sh
-./scripts/setup-pets.sh
-./scripts/setup-skills.sh
-```
+反映したい設定に対応するスクリプトを実行する。
 
-- `setup-macos.sh` の電源管理は、事前に `sudo -v` で認証しておく
-- `setup-pets.sh`・`setup-skills.sh` は未取得のリポジトリを clone するだけで、既存の clone は更新しない
-  - 更新は [Codex Custom Pets](https://github.com/pych-ky/codex-custom-pets#readme)・[Agent Skills](https://github.com/pych-ky/agent-skills#readme) の手順で行う
+- Git は `./scripts/setup-git.sh`
+- macOS は `./scripts/setup-macos.sh`。電源管理も反映する場合は事前に `sudo -v` で認証する
+- Typeless は `./scripts/setup-typeless.sh`
+- Orca は `./scripts/setup-orca.sh`
+- メニューバーは `./scripts/setup-menubar.sh`
+- Codex Custom Pets は `./scripts/setup-pets.sh`
+- Agent Skills は `./scripts/setup-skills.sh`
+
+Codex Custom Pets と Agent Skills のセットアップでは、対象リポジトリが未取得の場合だけ clone する。
+既存の clone を更新する手順は各リポジトリの README を参照する。 [Codex Custom Pets](https://github.com/pych-ky/codex-custom-pets#readme)・[Agent Skills](https://github.com/pych-ky/agent-skills#readme)
 
 ### Node の CLI 復元
 
@@ -85,17 +171,22 @@ Codex Browser Use・Codex CLI と Orca のプロファイル・Orca キー設定
 
 ### Codex の設定
 
-`~/.codex/config.toml` はアプリが管理する端末固有設定。
 共通の既定値・権限は `etc/codex/config.toml`。
 
 - 既定モデルの変更後は `./scripts/setup-codex.sh` で通常アプリ・Orca のモデル保存値を揃える
 - シェル関数を経由しない CLI には `--no-daemon --profile cli` を付ける
 - Orca は起動引数でモデルを指定するため、セッション中のモデル切替は次の起動に持ち越されない
-- Codex 画面・Chrome / Edge 拡張は `~/.codex/config.toml` を共有する
+- Codex 画面・Chrome / Edge 拡張はアプリが管理する端末固有の `~/.codex/config.toml` を共有する
   - Orca の通常の `config.toml` も同じ内容に同期されるため、Orca 専用の設定には使わない
 - 権限の変更後は、新規タスクで「保護付きフルアクセス」が選ばれていることを確認する
   - 既存タスクは旧承認方式を引き継ぐ
 - 組み込みの「フルアクセス」を選び直すと承認方式が `never` に戻る
+
+### Antigravity CLI
+
+`./scripts/link-dotfiles.sh` でモデル、サンドボックス、実行前ガード、終了時の差分検査、利用枠表示と MCP の設定を反映する。
+既定モデルを変えるときは `.gemini/antigravity-cli/settings.json` と Orca の起動引数（`macos/orca.json`）を揃える。
+Linear は初回に本人が `agy` の `/mcp` で `linear` を選び、`Authenticate` からログインする。
 
 ### GitHub Copilot CLI
 
@@ -110,8 +201,7 @@ Codex Browser Use・Codex CLI と Orca のプロファイル・Orca キー設定
 - 更新は `hermes update` で行う
 - Homebrew 版は[公式サポート対象外](https://hermes-agent.nousresearch.com/docs/getting-started/platform-support)のため使わない
 - 端末へ適用する設定は dotfiles に置き、会話・スケジュール参照用の ai-man-config には置かない
-- 設定は `./scripts/setup-hermes.sh` で適用する
-  - 変更はこのスクリプトに反映して再実行する
+- 設定は `./scripts/setup-hermes.sh` で適用する。変更時は編集して再実行する
 - `~/.hermes/config.yaml` はリンクせず、認証情報・会話履歴・自動生成状態も Git 管理外にする
 - 認証は `hermes auth add openai-codex --type oauth --browser` で ChatGPT にログインする
   - 既存の Codex・Claude Code の認証は共有されない
@@ -124,53 +214,3 @@ Codex Browser Use・Codex CLI と Orca のプロファイル・Orca キー設定
 動的に組み立てたパス、`execute_code` などインタプリタへ渡すコード、起動済みプロセスへ送る標準入力、外部 CLI 内部の処理は追跡しない。
 フックはプロセスの作業ディレクトリを基準にするため、`terminal` の `cd` やセッションの作業場所変更後は相対パスがずれ、見逃し・誤拒否が起こりうる。
 手動承認は危険パターンに一致したコマンドが対象で、チェックポイントも shell による全変更の復旧を保証しない。
-
-## 手動セットアップ
-
-### システムとアプリ
-
-- Aqua Voice: 初回起動時にログインし、マイク・アクセシビリティの利用を許可する
-  - 「設定 > キーバインド > ハンズフリーを有効化」に `F13` を割り当てる
-- Muse: [公式配布](https://ai.meta.com/muse/download/)からダウンロードし、`Muse.app` を `/Applications` に配置する
-  - Homebrew 版は署名付き URL に対応できず無効化されている
-- システム設定 > プライバシーとセキュリティ
-  - 必要なアプリにフルディスクアクセス・アクセシビリティ・入力監視を許可
-  - ログイン項目の登録には、オートメーションで System Events を許可
-- システム設定 > 一般 > ログイン項目と拡張機能
-  - 「ログイン時に開く」: Stats の登録を確認
-  - 「アプリのバックグラウンドでのアクティビティ」: Karabiner・Logi Options+・Logitech Inc をオン
-  - 拡張機能 > Driver Extensions: Karabiner DriverKit VirtualHIDDevice をオン
-- システム設定 > メニューバー: アプリの表示を許可
-- メニューバーの日本語入力メニュー > ユーザ辞書を編集
-  - `しかく` → `■` / `ほし` → `★` / `やじるし` → `→` / `かっこ` → `「」` を登録
-- Claude Code の Claude in Chrome
-  - Edge で Chrome ウェブストアから [Claude 拡張機能](https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn) を追加し、Claude Code と同じアカウント・組織でログインする
-  - Claude Code で `/chrome` を実行し、既定で有効にする項目を選ぶ
-  - 初回に拡張機能が検出されなければ Edge を再起動する
-- Claude Code の Playwright MCP
-  - Claude Code の初回起動後、`claude plugin install playwright@claude-plugins-official --scope user` で導入する
-  - Chrome 用は `claude mcp add --scope user playwright-chrome -- npx @playwright/mcp@latest --cdp-endpoint=chrome` で登録する
-  - Edge の `edge://inspect/#remote-debugging` で「Allow remote debugging for this browser instance」を有効にする
-  - Chrome を使う場合は `chrome://inspect/#remote-debugging` でも同じ項目を有効にする
-  - 接続時にブラウザの確認ダイアログが表示されたら、接続を許可する
-- GitHub Copilot CLI の Playwright MCP
-  - Edge 用は `copilot mcp add playwright -- npx @playwright/mcp@latest --cdp-endpoint=msedge` で登録する
-  - Chrome 用は `copilot mcp add playwright-chrome -- npx @playwright/mcp@latest --cdp-endpoint=chrome` で登録する
-
-### Logi Options+
-
-1. マウスの共通設定で、既定の「戻る」に `End`、「進む」に `Home` を割り当てる
-2. Orca のアプリ別設定で「戻る」に「末尾に移動」(`Ctrl+End` → `Cmd+↓`)、「進む」に「先頭に移動」(`Ctrl+Home` → `Cmd+↑`) のマクロを追加する
-3. 各マクロの各キー操作直前に `21ms` の待機を入れる
-
-### キーボード
-
-- 外付けキーボードは Mac モードを使う
-
-#### Keychron K8 Pro のレイアウト
-
-1. USB 接続し、本体を Cable・Mac モードにする
-2. [VIA](https://usevia.app/) の Save + Load で[レイアウト](macos/keychron_k8_pro_ansi_rgb.layout.json)を読み込む
-   - 機種定義が必要なら、[Keychron 公式配布](https://www.keychron.com/pages/firmware-and-json-files-of-the-keychron-qmk-k-pro-and-k-max-series-keyboards)の K8 Pro ANSI RGB v1.7 を使う
-3. Karabiner の Keychron 機器設定で Simple Modifications を空にする
-4. 左 Ctrl 位置でのコピー、かな・英数、F13、Fn 音量操作を確認する
