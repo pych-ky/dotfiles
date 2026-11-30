@@ -906,7 +906,7 @@ def process_antigravity_event(session_id: str, payload: dict) -> dict:
         cwd = os.path.join(cwd, tool_cwd)
     tool_payload = {
         "cwd": cwd,
-        "tool_input": {"command": args.get("CommandLine"), "file_path": args.get("TargetFile")},
+        "tool_input": {"command": args.get("CommandLine"), "file_path": args.get("TargetFile"), "path": args.get("Path")},
     }
     remember_candidate_roots(session_id, extract_candidate_roots(tool_payload, workspaces))
     return {"decision": "allow"} if event == "PreToolUse" else {}
