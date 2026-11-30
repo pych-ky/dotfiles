@@ -63,6 +63,9 @@ def quota_snapshot(payload, observed_at):
     for bucket_id, value in payload["quota"].items():
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", bucket_id) or not isinstance(value, dict):
             continue
+        # 他社製モデル枠（3p）は利用しないため表示・保存から除く
+        if bucket_id.startswith("3p-"):
+            continue
         try:
             quota[bucket_id] = quota_bucket(value, observed_at)
         except (OverflowError, TypeError, ValueError):

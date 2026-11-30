@@ -291,7 +291,16 @@
       "Read(~/**/id_ed25519_*)",
       "Read(~/**/id_ecdsa)",
       "Read(~/**/id_ecdsa-*)",
-      "Read(~/**/id_ecdsa_*)"
+      "Read(~/**/id_ecdsa_*)",
+      "mcp__atlassian__executeWrite",
+      "mcp__atlassian__executeDestructive",
+      "mcp__atlassian__createConfluenceContent",
+      "mcp__atlassian__updateConfluenceContent",
+      "mcp__atlassian__createJiraIssue",
+      "mcp__atlassian__editJiraIssue",
+      "mcp__atlassian__addOrEditJiraIssueComment",
+      "mcp__atlassian__transitionJiraIssue",
+      "mcp__atlassian__addGraphContext"
     ],
     "defaultMode": "auto"
   },
