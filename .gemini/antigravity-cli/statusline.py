@@ -25,38 +25,48 @@ def timestamp(value):
     return stamp.astimezone(timezone.utc)
 
 
-def quota_snapshot(payload):
+def quota_bucket(value, observed_at):
+    """1枠分の残量とリセット時刻を検証"""
+    disabled = value.get("disabled", False)
+    if type(disabled) is not bool:
+        raise ValueError("invalid disabled flag")
+    if disabled:
+        return {"disabled": True}
+
+    bucket = {}
+    for field in ("remaining_fraction", "remaining_amount"):
+        number = value.get(field)
+        if number is None:
+            continue
+        if type(number) not in (int, float) or not math.isfinite(number) or number < 0:
+            raise ValueError("invalid remaining quota")
+        if field == "remaining_fraction" and number > 1:
+            raise ValueError("invalid remaining fraction")
+        bucket[field] = number
+    if not bucket:
+        raise ValueError("incomplete quota bucket")
+    reset_time = value.get("reset_time")
+    if reset_time not in (None, ""):
+        bucket["reset_time"] = timestamp(reset_time).isoformat()
+    elif value.get("reset_in_seconds") is not None:
+        seconds = value["reset_in_seconds"]
+        if type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds < 0:
+            raise ValueError("invalid reset interval")
+        bucket["reset_in_seconds"] = seconds
+        bucket["reset_time"] = (observed_at + timedelta(seconds=seconds)).isoformat()
+    return bucket
+
+
+def quota_snapshot(payload, observed_at):
     """CLI が通知した利用枠から保存対象を取り出す"""
     quota = {}
     for bucket_id, value in payload["quota"].items():
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", bucket_id) or not isinstance(value, dict):
-            raise ValueError("invalid quota bucket")
-        disabled = value.get("disabled", False)
-        if type(disabled) is not bool:
-            raise ValueError("invalid disabled flag")
-        if disabled:
-            quota[bucket_id] = {"disabled": True}
             continue
-        bucket = {}
-        for field in ("remaining_fraction", "remaining_amount"):
-            number = value.get(field)
-            if number is None:
-                continue
-            if type(number) not in (int, float) or not math.isfinite(number) or number < 0:
-                raise ValueError("invalid remaining quota")
-            if field == "remaining_fraction" and number > 1:
-                raise ValueError("invalid remaining fraction")
-            bucket[field] = number
-        if not bucket:
-            raise ValueError("incomplete quota bucket")
-        if value.get("reset_time"):
-            bucket["reset_time"] = timestamp(value["reset_time"]).isoformat()
-        elif value.get("reset_in_seconds") is not None:
-            seconds = value["reset_in_seconds"]
-            if type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds < 0:
-                raise ValueError("invalid reset interval")
-            bucket["reset_in_seconds"] = seconds
-        quota[bucket_id] = bucket
+        try:
+            quota[bucket_id] = quota_bucket(value, observed_at)
+        except (OverflowError, TypeError, ValueError):
+            continue
     return quota
 
 
@@ -131,7 +141,6 @@ def save_quota(quota, observed_at):
             seconds = bucket.get("reset_in_seconds")
             if seconds is None:
                 continue
-            reset_at = observed_at + timedelta(seconds=seconds)
             try:
                 previous_bucket = previous_quota[bucket_id]
                 previous_reset = timestamp(previous_bucket["reset_time"])
@@ -140,14 +149,13 @@ def save_quota(quota, observed_at):
                 previous_reset, previous_seconds = None, None
             # 同じ表示では期限を延ばさず、期限後に残量が変われば新しい期限を使う
             if previous_reset and (
-                abs((previous_reset - reset_at).total_seconds()) <= 1
+                abs((previous_reset - timestamp(bucket["reset_time"])).total_seconds()) <= 1
                 or previous_seconds == seconds and (
                     observed_at < previous_reset
                     or all(previous_bucket.get(key) == bucket.get(key) for key in ("remaining_fraction", "remaining_amount"))
                 )
             ):
-                reset_at = previous_reset
-            bucket["reset_time"] = reset_at.isoformat()
+                bucket["reset_time"] = previous_reset.isoformat()
 
         observed_minute = observed_at.replace(second=0, microsecond=0)
         if (
@@ -177,7 +185,7 @@ def main():
     payload, quota = {}, {}
     try:
         payload = json.load(sys.stdin)
-        quota = quota_snapshot(payload)
+        quota = quota_snapshot(payload, observed_at)
         if quota:
             save_quota(quota, observed_at)
     except (AttributeError, KeyError, OSError, OverflowError, TypeError, ValueError):
