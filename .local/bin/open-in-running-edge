@@ -1,0 +1,9 @@
+#!/opt/homebrew/opt/node/bin/node
+// Playwright MCP が Edge の代わりに起動する。囲いの中で Edge を新しく起動しないよう、動いている Edge があるときだけ接続ページを渡す
+const { readlinkSync } = require("node:fs");
+const { homedir } = require("node:os");
+const { spawn } = require("node:child_process");
+
+const lock = readlinkSync(`${homedir()}/Library/Application Support/Microsoft Edge/SingletonLock`);
+process.kill(Number(lock.slice(lock.lastIndexOf("-") + 1)), 0);
+spawn("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", process.argv.slice(2), { detached: true, stdio: "ignore" }).unref();

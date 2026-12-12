@@ -1,0 +1,13 @@
+# Codex Browser 設定
+
+## 承認ポリシー
+
+approval_mode          = "never_ask"  # サイト操作
+download_approval_mode = "never_ask"
+history_approval_mode  = "never_ask"
+upload_approval_mode   = "never_ask"
+
+
+## CDP アクセス
+
+full_cdp_access_enabled = true

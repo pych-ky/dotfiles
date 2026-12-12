@@ -1,0 +1,21 @@
+{
+  "model": "Gemini 4 Neon (XHigh)",
+  "agentMode": "auto",
+  "enableTerminalSandbox": true,
+  "toolPermission": "proceed-in-sandbox",
+  "allowNonWorkspaceAccess": true,
+  "queuedMessages": "send-immediately",
+  "permissions": {
+    "allow": [
+      "write_file(*)",
+      "read_url(*)",
+      "command(*)",
+      "mcp(*)"
+    ]
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "~/.gemini/antigravity-cli/statusline.py",
+    "stack_with_default": true
+  }
+}

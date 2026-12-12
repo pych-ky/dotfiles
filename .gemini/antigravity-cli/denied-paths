@@ -1,0 +1,36 @@
+.aws/cli
+.aws/credentials
+.aws/login
+.aws/sso
+.bash_history
+.bash_sessions
+.claude.json
+.claude.json.backup
+.claude/.credentials.json
+.claude/backups
+.claude/shell-snapshots
+.codex/.credentials.json
+.codex/auth.json
+.codex/shell_snapshots
+.config/gcloud
+.config/gh/hosts.yml
+.docker/config.json
+.gemini/antigravity-cli/mcp_oauth_tokens.json
+.gemini/antigravity/mcp_oauth_tokens.json
+.gemini/mcp-oauth-tokens.json
+.gemini/oauth_creds.json
+.git-credentials
+.gnupg
+.hermes
+.kube/config
+.local/share/fish/fish_history
+.netrc
+.pgpass
+.ssh
+.vault-token
+.zsh_history
+.zsh_sessions
+Library/Application Support/orca/codex-accounts
+Library/Application Support/orca/codex-runtime-home
+Library/Application Support/orca/orca-runtime.json
+Library/Keychains

@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# 各エージェントで共有する Cua Driver の常駐プロセスへ MCP で接続する
+
+set -euo pipefail
+
+cua_bin=/Applications/CuaDriver.app/Contents/MacOS/cua-driver
+
+# --grant は常駐プロセスを起動するときだけ付けられ、起動済みの常駐プロセスへの接続では拒否される
+if "$cua_bin" status >/dev/null 2>&1; then
+  exec "$cua_bin" mcp
+fi
+exec "$cua_bin" mcp --grant existing-profile

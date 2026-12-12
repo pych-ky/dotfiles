@@ -1,0 +1,27 @@
+# mise ツールバージョン設定
+
+# Python 以外は macos/Brewfile と重複させない
+
+
+[tools]
+"aqua:gruntwork-io/terragrunt" = "latest"
+"aqua:suzuki-shunsuke/ghtkn"   = "latest"
+"aqua:suzuki-shunsuke/tfcmt"   = "latest"
+aws-cli                        = { version = "latest", symlink_bins = "true" }
+aws-sam                        = "latest"
+deno                           = "latest"
+"github:DataDog/pup"           = "latest"
+go                             = "latest"
+golangci-lint                  = "latest"
+node                           = { version = "lts", postinstall = { run = 'if [ "${DOTFILES_BOOTSTRAP:-0}" != 1 ] && [ -x "$HOME/.local/bin/install-node-tools" ]; then "$HOME/.local/bin/install-node-tools" "$MISE_TOOL_INSTALL_PATH"; fi', when = "always" } }
+npm                            = "11"  # node 同梱版を上書き
+"npm:secretlint"               = "14.1.0"
+"npm:skills"                   = "latest"
+pnpm                           = "latest"
+python                         = "3.14"
+terraform                      = "latest"
+tflint                         = "latest"
+uv                             = "latest"
+
+[settings.upgrade]
+auto_prune = false

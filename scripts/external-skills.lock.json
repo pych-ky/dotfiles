@@ -1,0 +1,43 @@
+{
+  "yomiyasu": {
+    "revision": "f0b626fd7f7a4d466e0f6c6abb31dcd282c1164b",
+    "skills": {
+      "yomiyasu": "bfed58ada41f83bd83b343a8deafca37ee3afe14f62f754a728c95acd7a3cc5c"
+    }
+  },
+  "pstack": {
+    "revision": "c6a1d764ee9eb0308ee099e17c04e566c76128b9",
+    "skills": {
+      "principle-attack-the-premise": "74df65fa06d96f83bb3446abb52868301c957e38e8679c415b115c0c8add7241",
+      "principle-encode-lessons-in-structure": "b12d479522472b55bb3665466d926f75a5016f8db9a76f1b4102e5cbfe19b01a",
+      "principle-fix-root-causes": "d478d87550f0c022ba3bac8eebec44ab4537a02ba7a476d8b1ec17b3f01dbe65",
+      "principle-laziness-protocol": "e7abc085578ca13112ea3abada40ed1f1f25bf38b03098f915807ce9f70afa11",
+      "principle-make-operations-idempotent": "fbe8b9928d5b447c512660f88e074b30992e9d54bbdca8bf150334b0f3bd3df8",
+      "principle-prove-it-works": "e439cc643b7d7a5e4f645f2107769b54a73cdb22ceda171a8d5c9c7f37eb0659",
+      "principle-separate-before-serializing-shared-state": "20a9cd3daac6fbfc3eb1d07a461aabdacc416891664bba8af334c51fbdb5ec74",
+      "principle-sequence-verifiable-units": "7b751d9c6ea8a6d056851c0e4272529c9a75de0760fe9fae1dd36a6b256e402c"
+    }
+  },
+  "find-skills": {
+    "revision": "d6a9216cb6f70efaec9906aa923dd4a3d4b1f5a3",
+    "skills": {
+      "find-skills": "c0e65fcb412e68e689e2687a537267fb1633db8ea90e53ce65c622e9ef5f31d7"
+    }
+  },
+  "orca": {
+    "revision": "1.4.304",
+    "skills": {
+      "orca-cli": "1a73d771e605d4da22406c744b8f44bb8a1ad4e6254df60cc16587c54335b4b3",
+      "orca-computer-use": "ebe44911a77e62c4c796b8d8887bfbd6af5ad5b8ffd77d910a240718e6c4ecd3",
+      "orchestration": "17746ed9bb631bfcede84ad4d51dea5f6de12a8c73c00bf875604ef75bcee2f8",
+      "orca-linear": "dea2cfd2a1144a31bd2d993b863377de2429d66b408e662c4a669b581233248c",
+      "orca-guides": "6913ed35b0b5216082479b2ba665fa3436e3f47a822c9d7726b196a1a4421d22"
+    }
+  },
+  "cua-driver": {
+    "revision": "fb3fb6b9a05ac64c9a3775e226814aab2718a0c9",
+    "skills": {
+      "cua-driver": "c24f9634496d3c9658aaf29790f333d01f01b47086f9c0a20722dcb2904d2c83"
+    }
+  }
+}
