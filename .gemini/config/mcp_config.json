@@ -1,0 +1,28 @@
+{
+  "mcpServers": {
+    "cua-driver": {
+      "command": "start-cua-driver-mcp"
+    },
+    "linear": {
+      "serverUrl": "https://mcp.linear.app/mcp"
+    },
+    "microsoft-docs": {
+      "serverUrl": "https://learn.microsoft.com/api/mcp"
+    },
+    "playwright-chrome": {
+      "command": "playwright-mcp",
+      "args": ["--cdp-endpoint=chrome"],
+      "env": {
+        "PLAYWRIGHT_MCP_OUTPUT_DIR": "/private/tmp/playwright-mcp",
+        "PLAYWRIGHT_MCP_OUTPUT_MAX_SIZE": "52428800"
+      }
+    },
+    "playwright-extension": {
+      "command": "start-playwright-extension-mcp",
+      "env": {
+        "PLAYWRIGHT_MCP_OUTPUT_DIR": "/private/tmp/playwright-mcp",
+        "PLAYWRIGHT_MCP_OUTPUT_MAX_SIZE": "52428800"
+      }
+    }
+  }
+}

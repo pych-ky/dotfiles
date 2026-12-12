@@ -1,0 +1,82 @@
+# Git の除外設定
+
+## 認証情報・秘密鍵
+
+### 環境変数ファイル・秘密ディレクトリ
+
+.env
+.env.*
+credentials/
+secrets/
+
+### 鍵・証明書
+
+*.key
+*.p12
+*.pem
+*.pfx
+.gnupg/
+.ssh/
+
+### AWS CLI
+
+.aws/active-profile
+.aws/cli/
+.aws/config
+.aws/credentials
+.aws/sso/
+
+### CLI・サービスの認証情報
+
+.codex/auth.json
+.config/gcloud/
+.config/gh/hosts.yml
+.docker/config.json
+.kube/config
+.netrc
+.npmrc
+.pgpass
+.pypirc
+
+## Python の生成物
+
+*.pyc
+__pycache__/
+
+## ローカル生成物
+
+*.bak
+*.log
+*.tmp
+.tmp/
+work/
+
+## Codex
+
+.codex/config.toml
+etc/codex/memories/
+etc/codex/tmp/
+
+## Claude Code
+
+.claude/*
+!.claude/CLAUDE.md
+!.claude/hooks/
+
+## Hermes Agent
+
+.hermes/*
+!.hermes/hooks/
+!.hermes/prefill-messages.json
+
+## Karabiner-Elements
+
+.config/karabiner/assets/
+.config/karabiner/automatic_backups/
+
+## エディタ・OS メタデータ
+
+*~
+.DS_Store
+.idea/
+.vscode/

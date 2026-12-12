@@ -1,0 +1,7 @@
+# GitHub CLI 設定
+
+version: 1
+
+aliases:
+    co: pr checkout
+expiring_credentials: enabled

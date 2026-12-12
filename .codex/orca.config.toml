@@ -1,0 +1,8 @@
+# Orca Codex プロファイル
+
+model = "gpt-6.3-astra"
+model_reasoning_effort = "xhigh"
+
+[agents]
+default_subagent_model = "gpt-6.3-astra"
+default_subagent_reasoning_effort = "xhigh"  # 未指定ではモデル既定の推論量になる

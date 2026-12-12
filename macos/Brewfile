@@ -1,0 +1,132 @@
+# Homebrew パッケージ
+
+# コメントアウトした cask は任意で導入
+
+## 外部 tap
+
+tap "hyper-mcp-rs/tap"
+tap "stablyai/orca"
+
+## CLI
+
+### シェル / ターミナル UX
+
+brew "bash"
+brew "fzf"
+brew "starship"
+brew "zoxide"
+
+### ファイル / テキスト処理
+
+brew "coreutils"
+brew "gnu-sed"
+brew "jq"
+brew "pandoc"
+brew "ripgrep"
+brew "tree"
+brew "yq"
+
+### 証明書 / 既定アプリ
+
+brew "ca-certificates"
+brew "duti"
+
+### Git / GitHub
+
+brew "gh"
+brew "ghq"
+brew "gibo"
+brew "git"
+brew "git-lfs"
+brew "gitleaks"
+brew "lazygit"
+
+### ランタイム / パッケージツール
+
+brew "mise"
+brew "python@3.14"
+
+### Lint / フォーマッタ
+
+brew "actionlint"
+brew "markdownlint-cli2"
+brew "shellcheck"
+brew "shfmt"
+
+### AI ツール
+
+cask "antigravity-cli"
+cask "copilot-cli"
+brew "hyper-mcp-rs/tap/hyper-mcp-remote"
+brew "playwright-mcp"
+
+### クラウド / IaC / ポリシー / Kubernetes
+
+cask "gcloud-cli"
+brew "helm"
+brew "opa"
+brew "openshift-cli"
+cask "session-manager-plugin"
+brew "trivy"
+
+### DB
+
+brew "libpq"
+
+## GUI アプリ
+
+### ブラウザ
+
+# cask "google-chrome"
+cask "microsoft-edge"
+
+### ターミナル
+
+cask "ghostty"
+cask "rex-app"
+cask "wezterm"
+
+### 開発エディタ / AI ツール
+
+cask "chatgpt"
+# cask "claude"
+cask "google-gemini"
+cask "stablyai/orca/orca"
+# cask "visual-studio-code"  # 設定・拡張は Settings Sync 管理
+
+### コミュニケーション / コラボレーション
+
+cask "granola"
+cask "notion"
+# cask "slack"
+
+### 入力 / ウィンドウ管理
+
+cask "aqua-voice"
+cask "karabiner-elements"
+cask "logi-options+"
+cask "rectangle"
+cask "typeless"
+
+### ランチャー / クリップボード
+
+cask "maccy"
+cask "raycast"
+
+### システム監視 / メディアキー
+
+cask "notunes"
+cask "stats"
+
+### 画面収録 / アンインストール
+
+cask "appcleaner"
+cask "licecap"
+
+### セキュリティ / パスワード管理
+
+# cask "1password"
+
+### コンテナ / 仮想化
+
+cask "orbstack"

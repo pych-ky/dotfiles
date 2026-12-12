@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Edge の Playwright Extension に裏側で接続する Playwright MCP を起動
+
+set -euo pipefail
+
+# トークンがないと Edge に接続の承認ページが出るため、取り出せなければ起動しない
+PLAYWRIGHT_MCP_EXTENSION_TOKEN="$(security find-generic-password -s playwright-mcp-extension-token -w)"
+export PLAYWRIGHT_MCP_EXTENSION_TOKEN
+# 引き継いだ CDP 接続先があると --extension より優先され、Edge に許可画面が出る
+unset PLAYWRIGHT_MCP_CDP_ENDPOINT
+
+# 囲いの中からは Edge を新しく起動しないため、終了していれば囲いの外で裏側に起動しておく
+pgrep -xq "Microsoft Edge" || open -g -a "Microsoft Edge"
+
+# browser_run_code_unsafe のコードは Node の外へ抜け出せるため、macOS のサンドボックスで囲う。
+# ホームの読み取りは作業フォルダーと Edge への接続に要るものに限り、Claude Code の Read 拒否のファイルはどこでも拒む。
+# 書き込み・プログラムの起動・UNIX ソケットへの接続も Edge への接続に要るものに限る
+node="$(readlink -f /opt/homebrew/opt/node/bin/node)"
+cli="$(readlink -f /opt/homebrew/bin/playwright-mcp)"
+open_edge="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/open-in-running-edge"
+home_readable="(subpath \"$HOME/Library/Application Support/Microsoft Edge\") (subpath \"$HOME/Library/Caches/ms-playwright/b\") (literal (param \"OPEN_EDGE\"))"
+# 作業フォルダーがホームそのものだとホーム全体を読めてしまうため、ホームの下のときだけ加える
+workdir="$(pwd -P)"
+[[ "$workdir" == "$HOME"/* ]] && home_readable+=' (subpath (param "WORKDIR"))'
+writable="(subpath \"$(readlink -f "$(getconf DARWIN_USER_TEMP_DIR)")\") (subpath \"/private/tmp/playwright-mcp\") (subpath \"$HOME/Library/Caches/ms-playwright/b\")"
+read_deny="$(
+  /usr/bin/python3 - "/Library/Application Support/ClaudeCode/managed-settings.json" <<'PY'
+import json, re, sys
+
+rules = []
+for entry in json.load(open(sys.argv[1]))["permissions"]["deny"]:
+    m = re.fullmatch(r"Read\((.+)\)", entry)
+    if not m:
+        continue
+    pattern = m.group(1)
+    # 作業パスに含まれる引用符や * はルールの構文に含めない
+    base = {"//": '""', "~/": '(regex-quote (param "HOME"))', "./": '(regex-quote (param "WORKDIR"))'}.get(pattern[:2])
+    if base is None:
+        continue
+    pattern = pattern[1:]
+    regex = ""
+    i = 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            regex, i = regex + "(.*/)?", i + 3
+        elif pattern.startswith("**", i):
+            regex, i = regex + ".*", i + 2
+        elif pattern[i] == "*":
+            regex, i = regex + "[^/]*", i + 1
+        else:
+            regex, i = regex + ("\\" if pattern[i] in ".^$+?()[]{}|\\" else "") + pattern[i], i + 1
+    rules.append(f'(regex (string-append "^" {base} #"{regex}$"))')
+print("(deny file-read* %s)" % " ".join(rules))
+PY
+)"
+
+exec sandbox-exec -D "HOME=$HOME" -D "WORKDIR=$workdir" -D "OPEN_EDGE=$open_edge" -p "(version 1)
+(allow default)
+(deny file-write*)
+(allow file-write* $writable (literal \"/dev/null\"))
+(deny file-map-executable $writable)
+(deny file-read-data (subpath \"$HOME\"))
+(allow file-read-data $home_readable)
+$read_deny
+(deny process-exec)
+(allow process-exec (regex #\"^/opt/homebrew/Cellar/node/[^/]+/bin/node$\") (literal (param \"OPEN_EDGE\"))
+  (literal \"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge\")
+  (regex #\"^/Applications/Microsoft Edge\\.app/Contents/Frameworks/Microsoft Edge Framework\\.framework/Versions/[^/]+/Helpers/msedge_crashpad_handler$\"))
+(deny network-outbound (remote unix-socket))
+(allow network-outbound (remote unix-socket (path-literal \"$HOME/Library/Application Support/Microsoft Edge/SingletonSocket\"))
+  (remote unix-socket (path-regex #\"/com\\.microsoft\\.edgemac\\.[^/]+/SingletonSocket$\"))
+  (remote unix-socket (path-literal \"/private/var/run/mDNSResponder\")))" \
+  "$node" "$cli" --extension --browser msedge --background --executable-path "$open_edge"

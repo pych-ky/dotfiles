@@ -1,0 +1,12 @@
+{
+  "approvedBundleIdentifiers": [
+    "com.anthropic.claudefordesktop",
+    "com.apple.ActivityMonitor",
+    "com.apple.finder",
+    "com.google.Chrome",
+    "com.meta.endo",
+    "com.microsoft.edgemac",
+    "com.stablyai.orca",
+    "com.tinyspeck.slackmacgap"
+  ]
+}

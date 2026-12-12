@@ -1,0 +1,389 @@
+#!/usr/bin/env bash
+# 非公開文字列の検査フック
+
+set -uo pipefail
+
+mode="${1:-}"
+remote_name="${2:-}"
+remote_url="${3:-}"
+if [[ "$mode" != pre-commit && "$mode" != pre-push && "$mode" != worktree ]]; then
+  printf '使い方: %s (worktree|pre-commit|pre-push)\n' "$(basename "$0")" >&2
+  exit 2
+fi
+
+config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles"
+# 非公開側で配置。1 行 1 固定文字列、大小文字は区別しない
+denylist_file="$config_dir/denylist.txt"
+public_url_origins_file="$config_dir/public-url-origins.txt"
+# 全 remote・push 先が業務用パターンに一致すれば検査を省略
+work_remotes_file="$config_dir/work-remotes.txt"
+
+if [[ ! -r "$denylist_file" ]]; then
+  if [[ "$mode" == worktree ]]; then
+    printf 'denylist: 検査用の設定がありません: %s\n' "$denylist_file" >&2
+    exit 1
+  fi
+  exit 0
+fi
+
+# 前後空白・コメント・空行を除去
+# 空パターンは全行に一致するため残さない
+strip_pattern_file() {
+  sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
+    -e '/^#/d' -e '/^$/d' -- "$1"
+}
+
+# ディスクに残さず渡す非公開パターンの取得
+patterns() {
+  printf '%s\n' "$deny_patterns"
+}
+
+if ! deny_patterns="$(strip_pattern_file "$denylist_file")"; then
+  printf 'denylist: 非公開パターンを読み取れないため、検査を中止します。\n' >&2
+  exit 1
+fi
+
+# 公開 URL ホストを除外し、禁止文字列のある元の行を出力
+filter_public_origins() {
+  if [[ ! -r "$public_url_origins_file" ]]; then
+    cat
+    return
+  fi
+
+  awk '
+    FILENAME == ARGV[1] {
+      origin = tolower($0)
+      if (origin !~ /^https:\/\/[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/) {
+        print "error: public-url-origins.txt は https://host 形式で指定してください" > "/dev/stderr"
+        exit 2
+      }
+      origins[++origin_count] = origin
+      next
+    }
+    FILENAME == ARGV[2] {
+      denied[++deny_count] = tolower($0)
+      next
+    }
+    {
+      text = tolower($0)
+      for (i = 1; i <= origin_count; i++) {
+        origin = origins[i]
+        offset = 1
+        while ((position = index(substr(text, offset), origin)) > 0) {
+          position += offset - 1
+          before = position == 1 ? "" : substr(text, position - 1, 1)
+          after = substr(text, position + length(origin), 1)
+          if ((position == 1 || before ~ /[[:space:]]/ || index("<>\"\047`([{=:", before)) &&
+              (after == "" || after ~ /[[:space:]]/ || index("/?#<>\"\047`)]}", after))) {
+            text = substr(text, 1, position - 1) "https:// " substr(text, position + length(origin))
+            offset = position + length("https:// ")
+          } else {
+            offset = position + length(origin)
+          }
+        }
+      }
+      for (i = 1; i <= deny_count; i++) {
+        if (index(text, denied[i])) {
+          print $0
+          break
+        }
+      }
+    }
+  ' <(strip_pattern_file "$public_url_origins_file") <(patterns) -
+}
+
+# パターン自身が一致する配置元リポジトリは検査を省略
+denylist_source="$(readlink -f "$denylist_file" 2>/dev/null || true)"
+current_repo="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+denylist_repo=
+if [[ -n "$denylist_source" ]]; then
+  denylist_repo="$(
+    git -C "$(dirname "$denylist_source")" rev-parse --show-toplevel 2>/dev/null ||
+      true
+  )"
+fi
+if [[ -n "$current_repo" && -n "$denylist_repo" ]]; then
+  current_repo="$(cd -P -- "$current_repo" 2>/dev/null && pwd)"
+  denylist_repo="$(cd -P -- "$denylist_repo" 2>/dev/null && pwd)"
+  [[ "$current_repo" == "$denylist_repo" ]] && exit 0
+fi
+
+# 全 remote・push 先の業務用パターン一致を確認
+is_work_repository() {
+  local url has_remote=0
+
+  [[ -r "$work_remotes_file" ]] || return 1
+  [[ -n "$(strip_pattern_file "$work_remotes_file")" ]] || return 1
+
+  if [[ "$mode" == pre-push ]]; then
+    [[ -n "$remote_url" ]] || return 1
+    printf '%s\n' "$remote_url" |
+      grep -iF -f <(strip_pattern_file "$work_remotes_file") >/dev/null || return 1
+  fi
+
+  while IFS= read -r url; do
+    [[ -n "$url" ]] || continue
+    printf '%s\n' "$url" |
+      grep -iF -f <(strip_pattern_file "$work_remotes_file") >/dev/null || return 1
+    has_remote=1
+  done < <(git remote -v 2>/dev/null | awk '{ print $2 }' | sort -u)
+
+  ((has_remote))
+}
+
+if is_work_repository; then
+  exit 0
+fi
+
+# 配置元とその worktree、同じリポジトリの別の clone にだけ追加の検査を適用
+is_dotfiles() {
+  [[ "$(git rev-parse --git-common-dir)" -ef "$(dirname "$(readlink -f "$0")")/../.git" ]] ||
+    git config --name-only --get-regexp '^remote\..*\.url$' '(^|[/@])github\.com[:/]pych-ky/dotfiles(\.git)?/?$' >/dev/null
+}
+
+if is_dotfiles; then
+  extra_file="$config_dir/denylist-dotfiles.txt"
+  if [[ -e "$extra_file" || -L "$extra_file" ]]; then
+    extra_patterns="$(strip_pattern_file "$extra_file")" || exit 1
+    [[ -z "$extra_patterns" ]] || deny_patterns+="${deny_patterns:+$'\n'}$extra_patterns"
+  fi
+  # スキルの識別子と、区切りを変えた表記も検査する
+  for skill in "$config_dir"/private-skills/*; do
+    [[ -f "$skill/SKILL.md" ]] || continue
+    name="${skill##*/}"
+    for variant in "$name" "${name//-/ }" "${name//-/_}" "${name//-/}"; do
+      deny_patterns+="${deny_patterns:+$'\n'}$variant"
+    done
+  done
+fi
+[[ -n "$deny_patterns" ]] || exit 0
+
+found=0
+
+# 一致行を見出し付きで表示し、検出を記録
+report() {
+  local heading="$1"
+  local line
+
+  printf 'denylist: %s\n' "$heading" >&2
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    if ((${#line} > 200)); then
+      line="${line:0:200}..."
+    fi
+    printf '  %s\n' "$line" >&2
+  done
+  found=1
+}
+
+# 追跡前のファイルも対象にし、一致した本文は表示しない
+scan_worktree() {
+  local hit
+  hit="$(
+    git -C "$current_repo" -c core.quotePath=false ls-files --cached --others --exclude-standard |
+      { grep -iF -f <(patterns) || [[ $? == 1 ]]; }
+  )" || return 1
+  [[ -n "$hit" ]] && report '作業ツリーのパス名が一致しました' <<<"$hit"
+
+  hit="$(
+    {
+      git -C "$current_repo" -c core.quotePath=false grep --untracked --exclude-standard \
+        --no-color -I -n -i -F -f <(patterns) -- . ':(exclude,glob)**/.env*' ||
+        [[ $? == 1 ]]
+    } | filter_public_origins | cut -d: -f1,2
+  )" || return 1
+  [[ -n "$hit" ]] && report '作業ツリーの内容が一致しました' <<<"$hit"
+  return 0
+}
+
+# ステージ済みのパス・内容を検査
+scan_pre_commit() {
+  local -a paths=()
+  local path hit
+
+  while IFS= read -r -d '' path; do
+    paths+=("$path")
+  done < <(git diff --cached --name-only --diff-filter=ACMRT -z)
+
+  ((${#paths[@]} > 0)) || return 0
+
+  hit="$(
+    printf '%s\n' "${paths[@]}" | grep -iF -f <(patterns) || true
+  )"
+  [[ -n "$hit" ]] && report 'ステージ済みのパス名が一致しました' <<<"$hit"
+
+  # 差分だけでなく index のファイル全体を検査
+  hit="$(
+    {
+      git grep --cached --no-color -I -n -i -F -f <(patterns) -- "${paths[@]}" ||
+        [[ $? == 1 ]]
+    } | filter_public_origins
+  )" || return 1
+  [[ -n "$hit" ]] && report 'ステージ済みの内容が一致しました' <<<"$hit"
+
+  return 0
+}
+
+# push 対象を正規化し、非公開パターンに一致する行を抽出
+matching_push_lines() {
+  # 不正バイトによる照合漏れと awk の NUL 以後の切り捨てを防止
+  "$push_python" -c '
+import sys
+
+# 検査対象の行を UTF-8 に揃え、NUL で区切られた部分も出力する
+def write_line(line):
+    text = line.decode("utf-8", errors="replace").replace("\0", "\n")
+    sys.stdout.buffer.write(text.encode("utf-8"))
+
+stream = sys.stdin.buffer
+if len(sys.argv) == 1:
+    for line in stream:
+        write_line(line)
+else:
+    # cat-file --batch は取得失敗もヘッダーで返す。本文の後の改行でファイルを区切る
+    for _ in range(int(sys.argv[1])):
+        header = stream.readline().split()
+        if len(header) != 3 or header[1] != b"blob" or not header[2].isdigit():
+            sys.exit(1)
+        remaining = int(header[2])
+        while remaining:
+            line = stream.readline(remaining)
+            if not line:
+                sys.exit(1)
+            write_line(line)
+            remaining -= len(line)
+        if stream.read(1) != b"\n":
+            sys.exit(1)
+        write_line(b"\n")
+    if stream.read(1):
+        sys.exit(1)
+' "$@" | { grep -aiF -f <(patterns) || [[ $? == 1 ]]; }
+}
+
+# NUL 区切りの変更後パスと Git object の検査
+scan_push_postimages() {
+  local record path new_mode new_oid
+  local -a paths=() blobs=()
+  local record_pattern='^:[0-7]{6} ([0-7]{6}) [0-9a-f]+ ([0-9a-f]+) [AMT]$'
+
+  while IFS= read -r -d '' record; do
+    [[ "$record" =~ $record_pattern ]] || return 1
+    new_mode="${BASH_REMATCH[1]}"
+    new_oid="${BASH_REMATCH[2]}"
+    IFS= read -r -d '' path || return 1
+    [[ -n "$path" ]] || return 1
+
+    paths+=("$path")
+    case "$new_mode" in
+    100644 | 100755 | 120000) blobs+=("$new_oid") ;;
+    160000) paths+=("$new_oid") ;;
+    *) return 1 ;;
+    esac
+  done
+
+  [[ -z "$record" ]] || return 1
+  ((${#paths[@]})) || return 0
+  printf '%s\n' "${paths[@]}" | matching_push_lines || return 1
+  ((${#blobs[@]})) || return 0
+  printf '%s\n' "${blobs[@]}" | git cat-file --batch 2>/dev/null |
+    matching_push_lines "${#blobs[@]}" | filter_public_origins
+}
+
+# push 対象コミットを検査
+scan_pre_push() {
+  local _local_ref local_sha _remote_ref remote_sha
+  local -a range remote_tips
+  local commit hit count commits tips
+
+  while read -r _local_ref local_sha _remote_ref remote_sha; do
+    [[ -n "${local_sha:-}" ]] || continue
+    # 0 SHA（ref 削除）は対象外
+    [[ "$local_sha" =~ ^0+$ ]] && continue
+
+    if [[ "${remote_sha:-}" =~ ^0+$ ]]; then
+      # fetch・実送信先が同じ remote の履歴だけ除外
+      # --remotes は private 履歴の public 初回 push を見逃す
+      remote_tips=()
+      if [[ -n "$remote_name" && -n "$remote_url" ]] &&
+        [[ "$(git remote get-url "$remote_name" 2>/dev/null)" == "$remote_url" ]]; then
+        tips="$(git for-each-ref --format='%(objectname)' \
+          "refs/remotes/$remote_name/" 2>/dev/null)" || return 1
+        while IFS= read -r commit; do
+          [[ -n "$commit" ]] && remote_tips+=("$commit")
+        done <<<"$tips"
+      fi
+      range=("$local_sha")
+      ((${#remote_tips[@]} == 0)) || range+=(--not "${remote_tips[@]}")
+    else
+      range=("$remote_sha..$local_sha")
+    fi
+
+    count="$(git rev-list --count "${range[@]}" 2>/dev/null)" || return 1
+    if ((count > 1000)); then
+      printf 'denylist: %s 件のコミットを検査します (時間がかかります)\n' \
+        "$count" >&2
+    fi
+
+    # 途中で削除された内容も検出するため各コミットを検査
+    commits="$(git rev-list "${range[@]}" 2>/dev/null)" || return 1
+    while IFS= read -r commit; do
+      [[ -n "$commit" ]] || continue
+      hit="$(
+        git show -s --format='%B' --no-color --no-show-signature \
+          "$commit" -- 2>/dev/null |
+          matching_push_lines |
+          filter_public_origins
+      )" || return 1
+      [[ -n "$hit" ]] &&
+        report "コミット ${commit:0:12} のメッセージが一致しました" <<<"$hit"
+
+      hit="$(
+        git diff-tree --root -r -m --no-commit-id --raw --no-abbrev \
+          --no-renames --diff-filter=AMT -z \
+          --ignore-submodules=none "$commit" -- 2>/dev/null |
+          scan_push_postimages
+      )" || return 1
+      [[ -n "$hit" ]] &&
+        report "コミット ${commit:0:12} の変更後のパス・内容が一致しました" <<<"$hit"
+    done <<<"$commits"
+  done
+
+  return 0
+}
+
+case "$mode" in
+worktree)
+  if ! scan_worktree; then
+    printf 'denylist: 作業ツリーの検査に失敗しました。\n' >&2
+    exit 1
+  fi
+  ;;
+pre-commit)
+  if ! scan_pre_commit; then
+    printf 'denylist: ステージ済み内容の取得または検査に失敗したため、commit を中止します。\n' >&2
+    exit 1
+  fi
+  ;;
+pre-push)
+  # 作業場所の mise 設定に依存せず Python を選択
+  push_python="$(mise -C "$HOME" which python3 2>/dev/null)" || push_python=python3
+  if ! scan_pre_push; then
+    printf 'denylist: 履歴の取得または検査に失敗したため、push を中止します。\n' >&2
+    exit 1
+  fi
+  ;;
+esac
+
+if ((found)); then
+  printf '\n' >&2
+  printf 'このリポジトリへ入れてはいけない文字列が含まれています。\n' >&2
+  if is_dotfiles; then
+    printf '非公開の設定や指示は dotfiles-private に移してください。判定基準は %s にあります。\n' "$config_dir" >&2
+  else
+    printf '判定パターンは %s で確認できます。\n' "$denylist_file" >&2
+    printf '意図した内容であれば、パターン側を見直してください。\n' >&2
+  fi
+  exit 1
+fi
+
+exit 0

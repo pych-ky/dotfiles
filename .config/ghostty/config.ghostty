@@ -1,0 +1,19 @@
+# Ghostty キー設定
+
+# Karabiner の Option+Backspace 変換で直前の単語を削除
+keybind = alt+backspace=text:\x1b\x7f
+
+# セッション先頭・末尾とスクロールバックを同時に移動
+keybind = home=csi:1;5H
+keybind = chain=scroll_to_top
+keybind = end=csi:1;5F
+keybind = chain=scroll_to_bottom
+keybind = cmd+home=csi:1;5H
+keybind = chain=scroll_to_top
+keybind = cmd+end=csi:1;5F
+keybind = chain=scroll_to_bottom
+
+keybind = ctrl+page_up=previous_tab
+keybind = ctrl+page_down=next_tab
+
+keybind = alt+shift+d=new_split:down

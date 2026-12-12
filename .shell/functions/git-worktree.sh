@@ -1,0 +1,91 @@
+# Git worktree 展開
+
+# main・master 以外のローカル・origin ブランチを重複なく列挙
+_wto_branches() {
+  local repository_root="$1"
+
+  {
+    git -C "$repository_root" for-each-ref --format='%(refname:short)' refs/heads
+    git -C "$repository_root" for-each-ref --format='%(refname)' refs/remotes/origin |
+      sed 's#^refs/remotes/origin/##'
+  } |
+    grep -vE '^(HEAD|main|master)$' |
+    awk '!seen[$0]++'
+}
+
+# SHA-1 の先頭6桁を取得
+_wto_hash6() {
+  printf '%s' "$1" | shasum -a 1 | cut -c1-6
+}
+
+# worktree のブランチを確認
+_wto_path_has_branch() {
+  local repository_root="$1"
+  local worktree_path="$2"
+  local branch="$3"
+  local worktree_path_physical
+
+  # /tmp と /private/tmp を同一視
+  worktree_path_physical="$(cd "$worktree_path" 2>/dev/null && pwd -P)" || return 1
+
+  git -C "$repository_root" worktree list --porcelain |
+    awk -v path="$worktree_path_physical" -v branch="refs/heads/$branch" '
+    # パス内の空白を保持
+    $1 == "worktree" { worktree = substr($0, 10) }
+    $1 == "branch" && worktree == path && $2 == branch { found = 1 }
+    END { exit found ? 0 : 1 }
+  '
+}
+
+# fzf で選んだブランチを .worktrees に展開
+wto() {
+  local repository_root
+  repository_root="$(git rev-parse --show-toplevel 2>/dev/null)" || return 1
+  repository_root="$(cd "$repository_root" && pwd -P)" || return 1
+
+  local worktrees_root="$repository_root/.worktrees"
+  git -C "$repository_root" fetch --all --prune >/dev/null 2>&1
+
+  local branches
+  branches="$(_wto_branches "$repository_root" | fzf -m --prompt='worktrees> ' --header='TABで複数選択 / ENTERで確定')" || return 1
+
+  local branch dir leaf
+  local failed=0
+  local -a created_paths=()
+
+  while IFS= read -r branch; do
+    leaf="${branch##*/}"
+    dir="$worktrees_root/$leaf"
+
+    # 別ブランチの同名 leaf との衝突を回避
+    if [ -e "$dir" ] && ! _wto_path_has_branch "$repository_root" "$dir" "$branch"; then
+      dir="$worktrees_root/${leaf}__$(_wto_hash6 "$branch")"
+    fi
+
+    if [ -e "$dir" ] && _wto_path_has_branch "$repository_root" "$dir" "$branch"; then
+      echo "exists: $dir (branch=$branch)"
+      created_paths+=("$dir")
+      continue
+    fi
+
+    # 同名ブランチを持つ remote が複数あっても origin を追跡
+    if ! git -C "$repository_root" show-ref --verify --quiet "refs/heads/$branch"; then
+      git -C "$repository_root" branch --track "$branch" "origin/$branch" >/dev/null 2>&1
+    fi
+
+    if git -C "$repository_root" worktree add "$dir" "$branch" >/dev/null; then
+      echo "created: $dir (branch=$branch)"
+      created_paths+=("$dir")
+    else
+      echo "failed: $dir (branch=$branch)" >&2
+      failed=1
+    fi
+  done <<<"$branches"
+
+  if ((${#created_paths[@]})); then
+    echo "Open these folders in your editor:"
+    printf '  %s\n' "${created_paths[@]}"
+  fi
+
+  ((failed == 0))
+}

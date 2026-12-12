@@ -1,0 +1,92 @@
+{
+  "agentDefaultArgs": {
+    "aider": "",
+    "amp": "",
+    "ante": "",
+    "antigravity": "--model gemini-4-neon-xhigh",
+    "autohand": "",
+    "claude": "--model 'claude-opus-5-5[1m]'",
+    "claude-agent-teams": "",
+    "cline": "",
+    "codex": "--ask-for-approval on-request --no-daemon --profile orca --model gpt-6.3-astra -c model_reasoning_effort=\"xhigh\"",
+    "command-code": "",
+    "continue": "",
+    "copilot": "--yolo --model gemini-4-neon --reasoning-effort xhigh",
+    "crush": "",
+    "cursor": "",
+    "devin": "",
+    "droid": "",
+    "gemini": "",
+    "grok": "",
+    "hermes": "",
+    "kimi": "",
+    "kiro": "",
+    "mistral-vibe": "",
+    "muse": "",
+    "openclaude": "",
+    "qwen-code": "",
+    "rovo": "",
+    "trae": ""
+  },
+  "agentDefaultEnv": {
+    "goose": {}
+  },
+  "agentDefaultSurface": "terminal",
+  "agentLaunchChoices": {
+    "codex": {
+      "model": "gpt-6.3-astra",
+      "options": {
+        "effort": "xhigh"
+      }
+    },
+    "copilot": {
+      "model": "gemini-4-neon",
+      "options": {
+        "effort": "xhigh"
+      }
+    }
+  },
+  "agentPermissionDefault": "own",
+  "artifactSharingEnabled": false,
+  "autoRenameBranchFromWork": false,
+  "compactWorktreeCards": true,
+  "computerAwakeMode": "on",
+  "defaultTuiAgent": "codex",
+  "diffShowWhitespace": true,
+  "diffWordWrap": true,
+  "experimentalAgentDashboardPopout": true,
+  "experimentalAgentDashboardShowIdle": true,
+  "floatingTerminalEnabled": false,
+  "keepComputerAwakeWhileAgentsRun": true,
+  "nativeChatResumeWorkOnRestart": true,
+  "nativeChatSessionOptions": {
+    "codex": {
+      "model": "gpt-6.3-astra",
+      "valuesByModel": {
+        "gpt-6.3-astra": {
+          "effort": "xhigh"
+        }
+      }
+    }
+  },
+  "refreshLocalBaseRefOnWorktreeCreate": true,
+  "showMobileButton": false,
+  "skipCloseTerminalWithRunningProcessConfirm": true,
+  "skipDeleteWorktreeConfirm": true,
+  "sourceControlGroupOrder": "staged-first",
+  "sourceControlViewMode": "tree",
+  "tabAutoGenerateTitle": true,
+  "terminalScopeHistoryByWorktree": false,
+  "voice": {
+    "sttModel": "parakeet-tdt-0.6b-v3-int8"
+  },
+  "worktreeVisibilityDefaults": {
+    "external": "show",
+    "sourcePreferences": {
+      "builtIn": {
+        "claude": "show",
+        "gsd": "show"
+      }
+    }
+  }
+}
