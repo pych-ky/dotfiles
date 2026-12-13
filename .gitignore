@@ -60,6 +60,7 @@ etc/codex/tmp/
 ## Claude Code
 
 .claude/*
+!.claude/CLAUDE.global.md
 !.claude/CLAUDE.md
 !.claude/hooks/
 
