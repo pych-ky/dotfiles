@@ -201,7 +201,19 @@ configure_agent_settings() {
   update_user_settings "$user_settings" "$label" "$initial" "$merge" "${inputs[@]}"
 }
 
-# Antigravity は24,000バイトを超えるルールファイルの末尾を切り捨てるため、結合した規約を節の境目で2つに分ける
+# Antigravity の追加分は生成時に照合したファイルだけを更新・削除する
+install_antigravity_rules() {
+  local dir="$1" rules=".gemini/config/rules" file
+  for file in "$dir"/dotfiles-agents-*.md; do
+    [[ -f "$file" ]] || continue
+    install_file generated "$file" "$rules/${file##*/}" || return
+  done
+  while IFS= read -r file; do
+    run rm "$HOME/$rules/$file" || return
+  done <"$dir/obsolete"
+}
+
+# Antigravity は24,000バイトを超えるルールファイルの末尾を切り捨てるため、結合した規約を必要な数に分ける
 install_agent_instructions() {
   local split_dir target status=0
   local agents="$HOME/.config/agents"
@@ -238,33 +250,18 @@ install_agent_instructions() {
     FNR == 1 && NR > 1 { print ""; sub(/^# /, "## ") }
     { print }
   ' "${sources[@]}" >"$split_dir/combined.md" &&
-    # 24,000バイト以内に収まる最後の「## 」見出しの前で分ける
-    LC_ALL=C awk -v limit=24000 -v first="$split_dir/AGENTS.md" -v second="$split_dir/GEMINI.md" '
-    { line[NR] = $0 }
-    /^## / && bytes <= limit { split_at = NR }
-    { bytes += length($0) + 1 }
-    END {
-      if (bytes <= limit) split_at = NR + 1
-      printf "" > second
-      for (i = 1; i <= NR; i++) {
-        if (i < split_at) print line[i] > first
-        else { print line[i] > second; rest += length(line[i]) + 1 }
-      }
-      if (rest > limit) {
-        print "error: cannot split agent instructions into Antigravity rule files" > "/dev/stderr"
-        exit 1
-      }
-    }' "$split_dir/combined.md" &&
+    python3.14 "$repo_dir/scripts/agent-instructions.py" "$split_dir" &&
     chmod 600 "$split_dir/"*.md &&
     install_file generated "$split_dir/combined.md" ".config/agents/AGENTS.md" &&
     install_file generated "$split_dir/AGENTS.md" ".gemini/AGENTS.md" &&
-    install_file generated "$split_dir/GEMINI.md" ".gemini/GEMINI.md" || status=$?
+    install_file generated "$split_dir/GEMINI.md" ".gemini/GEMINI.md" &&
+    install_antigravity_rules "$split_dir" || status=$?
   rm -rf -- "$split_dir"
   ((status == 0)) || return "$status"
 
   install_file link "scripts/link-dotfiles.sh" ".local/bin/link-dotfiles" &&
     install_file link ".config/agents/check-git-name.py" ".config/agents/check-git-name.py" &&
-    install_file link ".claude/CLAUDE.md" ".claude/CLAUDE.md" &&
+    install_file link ".claude/CLAUDE.global.md" ".claude/CLAUDE.md" &&
     install_file link "$agents/AGENTS.md" ".hermes/SOUL.md" &&
     install_file link "$agents/AGENTS.md" ".copilot/copilot-instructions.md" &&
     install_file link "$agents/AGENTS.md" ".codex/AGENTS.md"
