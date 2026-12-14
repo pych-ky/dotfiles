@@ -611,11 +611,12 @@ def turn_commit_files(
 def moved_new_files(
     repo_root: str, status_entries: dict[str, tuple[str, str, str]], baseline_dirty: dict[str, str]
 ) -> set[str]:
-    """作業前のファイルか削除した追跡ファイルの HEAD と内容が同じ、新しいファイル（移動しただけのもの）"""
+    """元の場所に残っていない作業前のファイルか削除した追跡ファイルの HEAD と内容が同じ、新しいファイル（移動しただけのもの）"""
     deleted = [path for path, (xy, digest, _) in status_entries.items() if digest == "deleted" and xy != "??"]
     res = run_git(repo_root, ["--literal-pathspecs", "ls-tree", "-r", "HEAD", "--", *deleted]) if deleted else None
     blobs = {line.split()[2] for line in res.stdout.splitlines()} if res else set()
-    previous_digests = set(baseline_dirty.values())
+    current_digests = {sha256_text(path): digest for path, (_, digest, _) in status_entries.items()}
+    previous_digests = {digest for key, digest in baseline_dirty.items() if current_digests.get(key) != digest}
     moved: set[str] = set()
     for path, (xy, digest, _) in status_entries.items():
         if xy[0] in "?A" and digest.startswith("file:") and sha256_text(path) not in baseline_dirty:
