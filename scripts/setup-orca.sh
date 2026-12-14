@@ -51,17 +51,17 @@ function mergeSettings(current, managed) {
 function main() {
   const [appPath, dataDir, profileId, managedFile] = process.argv.slice(2);
   const mainDir = path.join(appPath, "Contents/Resources/app.asar.unpacked/out/main");
-  const chunksDir = path.join(mainDir, "chunks");
-  const authorityFile = fs.readdirSync(chunksDir).find((name) =>
-    /^profile-state-sqlite-authority-.*\.js$/.test(name));
-  // 短縮された export 名には依存せず、保存 API のメソッドでクラスを特定
+  const { acquireProfileStateMaintenance } = require(path.join(
+    mainDir, "persistence/profile-state/access/profile-state-access.js"));
+  // ファイル名と export 名はビルドごとに変わるため、読み込み済みの保存 API をメソッドで特定
+  const chunksDir = path.join(mainDir, "chunks") + path.sep;
   const methods = ["readAcceptedState", "readInitialState", "writeSerializedDomains", "close"];
-  const Authority = authorityFile && Object.values(require(path.join(chunksDir, authorityFile)))
+  const Authority = Object.values(require.cache)
+    .filter(({ filename }) => filename.startsWith(chunksDir))
+    .flatMap(({ exports }) => Object.values(exports))
     .find((value) => typeof value === "function" &&
       methods.every((method) => typeof value.prototype?.[method] === "function"));
   if (!Authority) throw new Error("unsupported Orca profile-state API");
-  const { acquireProfileStateMaintenance } = require(path.join(
-    mainDir, "persistence/profile-state/access/profile-state-access.js"));
   const settingsFile = path.join(dataDir, "profiles", profileId, "orca-data.json");
   const databaseFile = path.join(dataDir, "profiles", profileId, "profile-state.db");
   const managed = JSON.parse(fs.readFileSync(managedFile, "utf8"));

@@ -297,7 +297,11 @@ def run(args, lock, group):
         if digest([group, old, new]) != args.reviewed:
             raise ValueError("candidate or baseline differs from review")
         deploy(lock, group, args.path, new, missing, missing_links)
-    print(group, "ok", len(names.keys() - {"orca-guides"}))
+    if args.command == "install" and os.environ.get("DOTFILES_BOOTSTRAP") == "1":
+        if missing or missing_links:
+            print(f"changed: installed {group}")
+    else:
+        print(group, "ok", len(names.keys() - {"orca-guides"}))
 
 
 # Select skill groups and report any failed operations.
@@ -318,7 +322,7 @@ def main():
         try:
             run(args, lock, group)
         except (OSError, ValueError, subprocess.CalledProcessError) as e:
-            print(f"{group}: {e}", file=sys.stderr)
+            print(f"error: {group}: {e}", file=sys.stderr)
             failed = True
     return int(failed)
 
