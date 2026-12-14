@@ -41,6 +41,29 @@ run() {
   fi
 }
 
+# 退避先とリポジトリ版との差異を表示
+report_backups() {
+  if [[ ${DOTFILES_BOOTSTRAP:-0} == 1 ]] && ((dry_run == 0 && ${#backup_diffs[@]} > 0)); then
+    printf 'warning: review files with local changes (%d) in ~/%s\n' \
+      "${#backup_diffs[@]}" "${backup_dir#"$HOME"/}" >&2
+    return
+  fi
+
+  if [[ -d "$backup_dir" ]]; then
+    printf 'info: backup directory: %s\n' "$backup_dir"
+  fi
+
+  if ((${#backup_diffs[@]} > 0)); then
+    if ((dry_run)); then
+      printf 'warning: files to replace differ from the repository version:\n' >&2
+    else
+      printf 'warning: replaced files differed from the repository version:\n' >&2
+    fi
+    printf '  %s\n' "${backup_diffs[@]}" >&2
+    printf '         review the differences and merge intended changes into the corresponding repository files\n' >&2
+  fi
+}
+
 # 指定先へのリンクか判定
 is_correct_symlink() {
   [[ -L "$1" && "$(readlink "$1")" == "$2" ]]
@@ -281,7 +304,11 @@ install_claude_managed_config() {
     if [[ -L "$target" ]] ||
       ! target_hash="$(shasum -a 256 "$target" 2>/dev/null | awk '{print $1}')" ||
       [[ "$target_hash" != "$(cat "$hash_record" 2>/dev/null)" ]]; then
-      printf 'skipped: Claude managed settings were not installed by dotfiles or have changed: %s\n' "$target"
+      if [[ ${DOTFILES_BOOTSTRAP:-0} == 1 ]] && ((dry_run == 0)); then
+        printf 'skipped: Claude managed settings (unmanaged or locally modified)\n'
+      else
+        printf 'skipped: Claude managed settings were not installed by dotfiles or have changed: %s\n' "$target"
+      fi
       return 0
     fi
     [[ "$source_hash" != "$target_hash" ]] || return 0
@@ -437,19 +464,7 @@ main() {
 
   link_codex_system_config || failed_items+=("/etc/codex/config.toml")
 
-  if [[ -d "$backup_dir" ]]; then
-    printf 'info: backup directory: %s\n' "$backup_dir"
-  fi
-
-  if ((${#backup_diffs[@]} > 0)); then
-    if ((dry_run)); then
-      printf 'warning: files to replace differ from the repository version:\n' >&2
-    else
-      printf 'warning: replaced files differed from the repository version:\n' >&2
-    fi
-    printf '  %s\n' "${backup_diffs[@]}" >&2
-    printf '         review the differences and merge intended changes into the corresponding repository files\n' >&2
-  fi
+  report_backups
 
   if ((${#failed_items[@]} > 0)); then
     printf 'error: dotfiles setup failed for:\n' >&2

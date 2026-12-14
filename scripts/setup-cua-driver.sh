@@ -50,7 +50,9 @@ python3 "$(dirname "${BASH_SOURCE[0]}")/external-skills.py" install cua-driver
 
 permissions_status="$("$cua_bin" permissions status --json)"
 if ! jq -e '.accessibility == true and .screen_recording == true' <<<"$permissions_status" >/dev/null; then
-  if [[ ${DOTFILES_BOOTSTRAP:-0} != 1 && -t 0 && -t 1 ]]; then
+  if [[ ${DOTFILES_BOOTSTRAP:-0} == 1 ]]; then
+    printf 'skipped: Cua Driver permissions (run ./scripts/setup-cua-driver.sh in a terminal)\n'
+  elif [[ -t 0 && -t 1 ]]; then
     "$cua_bin" permissions grant
   else
     printf 'info: run ./scripts/setup-cua-driver.sh in a terminal to grant Accessibility and Screen Recording permissions\n'

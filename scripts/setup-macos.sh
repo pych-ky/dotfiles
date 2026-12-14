@@ -135,7 +135,13 @@ fi
 
 ## 電源管理
 
-sudo -n pmset -c sleep 0 2>/dev/null || printf 'warning: skipped pmset sleep setting\n' >&2
+if ! sudo -n pmset -c sleep 0 2>/dev/null; then
+  if [[ ${DOTFILES_BOOTSTRAP:-0} == 1 ]]; then
+    printf 'skipped: macOS sleep setting (pmset failed)\n'
+  else
+    printf 'warning: skipped pmset sleep setting\n' >&2
+  fi
+fi
 
 killall Dock 2>/dev/null || true
 killall Finder 2>/dev/null || true

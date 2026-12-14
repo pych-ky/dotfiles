@@ -59,17 +59,35 @@ record_skip() {
   printf 'skipped: %s\n' "$reason"
 }
 
-# 任意の setup を実行（終了コード 3 はスキップ）
-run_optional_setup() {
+# 設定ごとに変更を1行にまとめ、部分的なスキップも理由ごとに集計
+run_setup() {
+  local output line status=0 changed=0 skipped=0 optional=0
+  if [[ "$1" == --optional ]]; then
+    optional=1
+    shift
+  fi
   local label="$1"
   shift
 
-  "$@" && return 0
-  local status=$?
-  case "$status" in
-  3) skipped_steps+=("$label (see reason above)") ;;
-  *) record_failure "$label" "$status" ;;
-  esac
+  output="$("$@")" || status=$?
+  if [[ -n "$output" ]]; then
+    while IFS= read -r line; do
+      case "$line" in
+      'changed: '*)
+        ((changed)) || printf 'changed: %s\n' "$label"
+        changed=1
+        ;;
+      'skipped: '*)
+        record_skip "${line#skipped: }"
+        skipped=1
+        ;;
+      *) printf '%s\n' "$line" ;;
+      esac
+    done <<<"$output"
+  fi
+
+  # 任意の setup はスキップ理由を表示して 3 を返す
+  ((status == 0 || (optional && status == 3 && skipped))) || record_failure "$label" "$status"
 }
 
 # コマンドの失敗を記録して続行
@@ -155,8 +173,8 @@ APPLESCRIPT
     /Applications/logioptionsplus.app \
     /Applications/Typeless.app; do
     run_and_record \
-      "remove login item: $login_item_app" \
-      osascript - "$login_item_app" <<'APPLESCRIPT'
+      "remove login item: ${login_item_app##*/}" \
+      osascript - "$login_item_app" "${login_item_app##*/}" <<'APPLESCRIPT'
 -- 対象アプリのログイン項目を削除
 on run argv
   set targetPath to item 1 of argv
@@ -170,7 +188,7 @@ on run argv
       end if
     end repeat
   end tell
-  if removedItem then return "changed: removed login item: " & targetPath
+  if removedItem then return "changed: removed login item: " & item 2 of argv
 end run
 APPLESCRIPT
   done
@@ -182,13 +200,13 @@ APPLESCRIPT
     /Applications/Raycast.app \
     /Applications/Rectangle.app; do
     if [[ ! -d "$login_item_app" ]]; then
-      record_skip "add login item: $login_item_app (application is missing)"
+      record_skip "add login item: ${login_item_app##*/} (application is missing)"
       continue
     fi
 
     run_and_record \
-      "add login item: $login_item_app" \
-      osascript - "$login_item_app" <<'APPLESCRIPT'
+      "add login item: ${login_item_app##*/}" \
+      osascript - "$login_item_app" "${login_item_app##*/}" <<'APPLESCRIPT'
 -- 未登録のアプリをログイン項目に追加
 on run argv
   set targetPath to item 1 of argv
@@ -198,7 +216,7 @@ on run argv
     if existingPaths contains (targetPath & "/") then return
     make new login item at end with properties {path:targetPath, hidden:false}
   end tell
-  return "changed: added login item: " & targetPath
+  return "changed: added login item: " & item 2 of argv
 end run
 APPLESCRIPT
   done
@@ -245,7 +263,7 @@ setup_private_overlay() {
   setup_ensure_private_checkout "$overlay_dir" \
     https://github.com/pych-ky/dotfiles-private.git 'Private settings' || status=$?
   case "$status" in
-  0) run_and_record 'Private settings' "$overlay_dir/setup.sh" ;;
+  0) run_setup 'Private settings' "$overlay_dir/setup.sh" ;;
   3) skipped_steps+=('Private settings (repository is inaccessible)') ;;
   *) record_failure 'Private settings checkout' "$status" ;;
   esac
@@ -264,24 +282,28 @@ export PATH="$HOME/.local/bin:$PATH"
 step 'Administrator access'
 # 認証中の終了時も sudo timestamp を破棄
 trap 'sudo -k 2>/dev/null || true' EXIT
-sudo -v
+sudo -v || {
+  status=$?
+  printf 'error: Administrator access\n' >&2
+  exit "$status"
+}
 
 step 'macOS settings'
-run_and_record 'macOS settings' "$repo_dir/scripts/setup-macos.sh"
+run_setup 'macOS settings' "$repo_dir/scripts/setup-macos.sh"
 
 step 'Homebrew'
 setup_homebrew_and_bundle
 
 step 'Configuration'
-run_and_record 'Configuration files' "$repo_dir/scripts/link-dotfiles.sh"
+run_setup 'Configuration files' "$repo_dir/scripts/link-dotfiles.sh"
 
 sudo -k 2>/dev/null || true
 trap - EXIT
 
-run_and_record 'Git settings' "$repo_dir/scripts/setup-git.sh"
-run_and_record 'Typeless settings' "$repo_dir/scripts/setup-typeless.sh"
-run_optional_setup 'Orca settings' "$repo_dir/scripts/setup-orca.sh"
-run_and_record 'Menu bar settings' "$repo_dir/scripts/setup-menubar.sh"
+run_setup 'Git settings' "$repo_dir/scripts/setup-git.sh"
+run_setup 'Typeless settings' "$repo_dir/scripts/setup-typeless.sh"
+run_setup --optional 'Orca settings' "$repo_dir/scripts/setup-orca.sh"
+run_setup 'Menu bar settings' "$repo_dir/scripts/setup-menubar.sh"
 
 step 'Zsh plugins'
 run_and_record zsh-autosuggestions install_zsh_plugin \
@@ -299,22 +321,22 @@ install_user_cli claude 'Claude Code installer' \
 step 'Codex'
 install_user_cli codex 'Codex installer' \
   https://chatgpt.com/codex/install.sh env CODEX_NON_INTERACTIVE=1 /bin/sh -s --
-run_and_record 'Codex settings' "$repo_dir/scripts/setup-codex.sh"
+run_setup 'Codex settings' "$repo_dir/scripts/setup-codex.sh"
 setup_codex_plugins
 
 step 'Hermes Agent'
 install_user_cli hermes 'Hermes Agent installer' \
   https://hermes-agent.nousresearch.com/install.sh /bin/bash -s -- --non-interactive
-run_and_record 'Hermes settings' "$repo_dir/scripts/setup-hermes.sh"
+run_setup 'Hermes settings' "$repo_dir/scripts/setup-hermes.sh"
 
 step 'Codex pets'
-run_optional_setup 'Codex pets' "$repo_dir/scripts/setup-pets.sh"
+run_setup --optional 'Codex pets' "$repo_dir/scripts/setup-pets.sh"
 
 step 'Agent Skills'
-run_optional_setup 'Agent Skills' "$repo_dir/scripts/setup-skills.sh"
+run_setup --optional 'Agent Skills' "$repo_dir/scripts/setup-skills.sh"
 
 step 'Cua Driver'
-run_and_record 'Cua Driver' "$repo_dir/scripts/setup-cua-driver.sh"
+run_setup 'Cua Driver' "$repo_dir/scripts/setup-cua-driver.sh"
 
 step 'Private settings'
 setup_private_overlay
@@ -338,7 +360,7 @@ fi
 
 if ((${#skipped_steps[@]} > 0)); then
   printf 'skipped: bootstrap completed with unexecuted tasks\n'
-  printf 'info: rerun ./bootstrap.sh if you want to complete the skipped tasks\n'
+  printf 'info: follow the note for each skipped task, then rerun ./bootstrap.sh if needed\n'
 else
   printf 'ok: bootstrap completed\n'
 fi

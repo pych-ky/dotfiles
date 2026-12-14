@@ -9,11 +9,19 @@ python3.14 - "$repo_dir/etc/codex/config.toml" <<'PYTHON'
 import json
 import os
 from pathlib import Path
-from queue import Queue
+from queue import Empty, Queue
 import subprocess
 import sys
 from threading import Thread
 import tomllib
+
+if os.environ.get("DOTFILES_BOOTSTRAP") == "1":
+    # 一括セットアップでは発生箇所の一覧を省き、原因を1行で表示
+    def report_error(error_type, error, traceback):
+        message = " ".join(str(error).splitlines()) or error_type.__name__
+        print(f"error: {message}", file=sys.stderr)
+
+    sys.excepthook = report_error
 
 managed = tomllib.loads(Path(sys.argv[1]).read_text())
 settings = {
@@ -38,10 +46,10 @@ for home in homes:
     )
     replies = Queue()
 
-    # app-server の出力を JSON として応答キューへ渡す
+    # JSON の解析エラーも呼び出し元で報告できるよう、応答を行単位で渡す
     def read_replies(stdout=process.stdout, output=replies):
         for line in stdout:
-            output.put(json.loads(line))
+            output.put(line)
         output.put(None)
 
     Thread(target=read_replies, daemon=True).start()
@@ -51,9 +59,13 @@ for home in homes:
         process.stdin.write(json.dumps({"id": request_id, "method": method, "params": params}) + "\n")
         process.stdin.flush()
         while True:
-            reply = replies.get(timeout=30)
-            if reply is None:
+            try:
+                line = replies.get(timeout=30)
+            except Empty:
+                raise RuntimeError(f"Codex {method} timed out") from None
+            if line is None:
                 raise RuntimeError("Codex app-server closed before responding")
+            reply = json.loads(line)
             if reply.get("id") != request_id:
                 continue
             if "error" in reply:
