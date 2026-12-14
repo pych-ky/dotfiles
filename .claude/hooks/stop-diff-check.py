@@ -752,6 +752,10 @@ def analyze_repo_turn_diff(repo_root: str, baseline: dict, notified: set[str]) -
 
         first_added = net_hunks[0][1]
         style = comment_style(rel_path, first_added[0] if first_added else "")
+        # 拡張子のないスクリプトは、途中だけを変えたときもファイル先頭の shebang で判定する
+        if style is None and not is_untracked and not Path(rel_path).suffix:
+            head_lines = read_scan_lines(repo_root, Path(repo_root) / rel_path)
+            style = comment_style(rel_path, head_lines[0]) if head_lines else None
         code_changed = True
 
         is_test_file = bool(TEST_PATH_RE.search(rel_path))
