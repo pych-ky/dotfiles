@@ -155,6 +155,67 @@ link_codex_system_config() {
   ((dry_run)) || printf 'changed: linked %s -> %s\n' "$target" "$source"
 }
 
+# 配置先の Cua Driver の起動設定を含めて Orca 用プロファイルを生成・配置
+# Codex はモデルの保存時にプロファイル単体で Cua Driver の起動方法を検証する
+install_orca_codex_profile() {
+  local home="$1" profile status=0
+  if ((dry_run)); then
+    profile="$(mktemp 2>/dev/null)" || {
+      printf 'info: cannot compare Orca profile without a temporary file: %s\n' "$HOME/$home/orca.config.toml"
+      return 0
+    }
+  else
+    profile="$(mktemp)" || return
+  fi
+  python3.14 - "$repo_dir" "$HOME/$home" >"$profile" <<'PYTHON' || status=$?
+import json
+from pathlib import Path
+import sys
+import tomllib
+
+repo, home = map(Path, sys.argv[1:])
+
+
+# 指定した設定ファイルから Cua Driver の設定を取得
+def cua_driver(path):
+    if not path.is_file():
+        return {}
+    try:
+        config = tomllib.loads(path.read_text())
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        sys.exit(f"error: {path}: {error}")
+    return config.get("mcp_servers", {}).get("cua-driver", {})
+
+
+server = cua_driver(repo / "etc/codex/config.toml") | cua_driver(home / "config.toml")
+command = server["command"]
+args = server.get("args", [])
+print((repo / ".codex/orca.config.toml").read_text())
+print("[mcp_servers.cua-driver]")
+print(f'command = {json.dumps(command, ensure_ascii=False)}')
+if "args" in server:
+    print(f'args = {json.dumps(args, ensure_ascii=False)}')
+
+# 起動方法が同じ場合だけ、このプロファイルに保存された承認設定を引き継ぐ
+current = cua_driver(home / "orca.config.toml")
+if (
+    "url" not in current
+    and current.get("command", command) == command
+    and current.get("args", args) == args
+):
+    for name, tool in current.get("tools", {}).items():
+        if "approval_mode" in tool:
+            key = name if name.isascii() and name.isidentifier() else json.dumps(name, ensure_ascii=False)
+            print(f"\n[mcp_servers.cua-driver.tools.{key}]")
+            print(f'approval_mode = {json.dumps(tool["approval_mode"])}')
+PYTHON
+  if ((status == 0)); then
+    install_file copy "$profile" "$home/orca.config.toml" || status=$?
+  fi
+  rm -f -- "$profile"
+  return "$status"
+}
+
 # JSON の更新結果を一時ファイルから配置し、失敗時は一時ファイルを片付ける
 update_user_settings() {
   local target="$1" label="$2" initial="$3" merge="$4"
@@ -448,15 +509,18 @@ main() {
   install_and_record copy "macos/computer-use-app-approvals.json" "$computer_use_approvals"
 
   # Browser Use はリンク非対応、CLI・Orca プロファイルはアプリがモデル切替を保存するためコピー
-  for file in .codex/browser/config.toml .codex/cli.config.toml .codex/orca.config.toml; do
+  for file in .codex/browser/config.toml .codex/cli.config.toml; do
     install_and_record copy "$file"
   done
-  local orca_dir="Library/Application Support/orca" orca_account_home
-  install_and_record copy ".codex/orca.config.toml" "$orca_dir/codex-runtime-home/home/orca.config.toml"
+  local orca_dir="Library/Application Support/orca" orca_home
+  local orca_homes=(".codex" "$orca_dir/codex-runtime-home/home")
   # Orca に Codex のアカウントを登録すると、アカウントごとのホームのプロファイルが使われる
-  for orca_account_home in "$HOME/$orca_dir"/codex-accounts/*/home; do
-    [[ -d "$orca_account_home" ]] || continue
-    install_and_record copy ".codex/orca.config.toml" "${orca_account_home#"$HOME"/}/orca.config.toml"
+  for orca_home in "$HOME/$orca_dir"/codex-accounts/*/home; do
+    [[ -d "$orca_home" ]] || continue
+    orca_homes+=("${orca_home#"$HOME"/}")
+  done
+  for orca_home in "${orca_homes[@]}"; do
+    install_orca_codex_profile "$orca_home" || failed_items+=("$orca_home/orca.config.toml")
   done
 
   # アプリの保存でリンクが外れるためコピー
