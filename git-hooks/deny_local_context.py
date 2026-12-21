@@ -501,7 +501,8 @@ def parse_unified_added_lines(diff_text: str) -> dict[str, list[tuple[int, str]]
                 continue
             prefix = raw[:prefix_cols]
             body = raw[prefix_cols:]
-            if "+" in prefix and "-" not in prefix:
+            # どの親にもない行だけを追加とし、片方の親から引き継いだ行は検査しない
+            if prefix == "+" * prefix_cols:
                 result.setdefault(current_path, []).append((line_no, body))
                 line_no += 1
             elif "-" not in prefix:
@@ -531,9 +532,15 @@ def check_pre_commit(config: RulesConfig, repo_root: Path) -> list[Finding]:
     rules = all_rules_for_repo(config, repo_root)
     findings: list[Finding] = []
 
+    # マージの確定では、相手から引き継いだ内容を除き、どの親とも異なる部分だけを比べる
+    mode, revs = ["--cached"], []
+    if run_git(repo_root, ["rev-parse", "-q", "--verify", "MERGE_HEAD"]).returncode == 0:
+        tree = run_git(repo_root, ["write-tree"], check=True).stdout.decode().strip()
+        mode, revs = ["--cc"], [tree, "HEAD", "MERGE_HEAD"]
+
     names_proc = run_git(
         repo_root,
-        ["-c", "core.quotePath=false", "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"],
+        ["-c", "core.quotePath=false", "diff", *mode, "--name-only", "--diff-filter=ACMR", "-z", *revs],
         check=True,
     )
     paths = [p.decode("utf-8", errors="replace") for p in names_proc.stdout.split(b"\0") if p]
@@ -545,12 +552,13 @@ def check_pre_commit(config: RulesConfig, repo_root: Path) -> list[Finding]:
             "-c",
             "core.quotePath=false",
             "diff",
-            "--cached",
+            *mode,
             "--unified=0",
             "--no-color",
             "--no-ext-diff",
             "--no-textconv",
             "--diff-filter=ACMR",
+            *revs,
         ],
         check=True,
     )
