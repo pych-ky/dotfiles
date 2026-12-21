@@ -22,8 +22,8 @@ SSH_SCP_RE = re.compile(r"^(?:[^@/\s]+@)?([A-Za-z0-9.-]+):(.+)$")
 URL_SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://(?:[^@/\s]+@)?([^/\s]+)/(.*)$")
 SHORTHAND_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 MAX_TEXT_FILE_BYTES = 512 * 1024
-# 鍵・証明書の形式と認証状態のファイルは、共通の判定が名前で除かない場合も開かない
-SECRET_FILE_RE = re.compile(r"(?:\.(?:pem|der)|(?:^|/)\.claude\.json[^/]*)$", re.IGNORECASE)
+# 認証状態のファイルは、共通の判定が名前で除かない場合も開かない
+SECRET_FILE_RE = re.compile(r"(?:^|/)\.claude\.json[^/]*$", re.IGNORECASE)
 
 
 @dataclass(frozen=True)

@@ -135,9 +135,8 @@ CREDENTIAL_PATH = re.compile(r"""/(?:
     )
   | hermes-snap-[^/]+\.sh(?:\.tmp\.[^/]+)?
   | id_(?:rsa|dsa|ecdsa|ed25519)(?![^/]*\.pub$)[^/]*
-  | [^/]*\.(?:p12|pfx|p8|ppk|key|keystore|jks|kdbx)
+  | [^/]*\.(?:p12|pfx|p8|ppk|key|pem|der|keystore|jks|kdbx)
   | [^/]*(?:service[-_]account|client[-_]secret|application_default_credentials)[^/]*\.json
-  | (?![^/]*public)(?:[^/]*priv[^/]*|(?:[^/]*[-_.])?key)\.(?:pem|der)
 )(?=/|$)""", re.X)
 SECRET_WORDS = re.compile(
     r"(?:^|_)(?:TOKENS?|SECRETS?|PASSWORD|PASSWD|CREDENTIALS?|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY)(?:_|$)"
@@ -271,10 +270,12 @@ def google_model_command(command, args):
 def check_common(argv, cwd):
     """秘密の取得・重大な破壊・保護機構の迂回にあたるコマンドを拒否"""
     command, args = os.path.basename(argv[0]).casefold(), argv[1:]
-    # 除外指定（--exclude の値・! で始まる glob）と数値は読み取り対象ではない
+    # 除外指定（--exclude の値・! で始まる glob）、ファイルの絞り込み条件（--include・rg の glob と type）の値と数値は読み取り対象ではない
     operands = [
         arg for option, arg in zip(argv, args)
         if arg and not arg.startswith(("-", "!")) and not arg.isdigit() and not option.startswith("--exclude")
+        and option != "--include"
+        and not (command == "rg" and option in {"-g", "--glob", "--iglob", "-G", "--glob-not", "-t", "--type", "-T", "--type-not"})
     ]
     # help・版数の表示は実行を伴わない（-- より後ろは子コマンドの引数）
     if not {"--help", "--version"} & set(args[:args.index("--")] if "--" in args else args):
@@ -301,11 +302,11 @@ def check_common(argv, cwd):
         if command == "dd":
             operands = [arg.partition("=")[2] for arg in args if arg.startswith("if=")]
         if command == "curl":
-            # --upload-file の値と、-T・file://・@・< に続くファイルは、本文を送信・出力する（URL 中の @ は除く）
+            # --upload-file の値と、-T・file://・@・< に続くファイルは、本文を送信・出力する（URL 中とパスの途中の @・< は除く）
             operands = [arg for option, arg in zip(argv, args) if option in {"-T", "--upload-file"}] + [
                 arg[mark.end():].partition(";")[0]
                 for arg in args if not re.match(r"(?!file:)[a-z]+://", arg)
-                for mark in re.finditer(r"^-T|^file://|[@<]", arg)
+                for mark in re.finditer(r"^-T|^file://|(?:^|[=;])[^/=;@<]*[@<]", arg)
             ]
         if any(credential_path(operand, cwd) for operand in operands):
             raise Denied(CREDENTIAL_REASON)
