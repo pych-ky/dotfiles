@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# PR 本文や下書き向けのローカル環境固有記述チェックコマンド
+
+set -uo pipefail
+
+script="$(readlink -f "${BASH_SOURCE[0]}")"
+repo_dir="$(cd "$(dirname "$script")/../.." && pwd)"
+
+exec "$repo_dir/git-hooks/deny-local-context" "$@"

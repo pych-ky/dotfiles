@@ -120,6 +120,15 @@ command       = "\"$HOME/.claude/hooks/pre-bash-guard.sh\" || exit 2"
 timeout       = 30
 statusMessage = "Bash コマンドを検査中"
 
+[[hooks.PreToolUse]]
+matcher = "^Bash$"
+
+[[hooks.PreToolUse.hooks]]
+type          = "command"
+command       = "\"$HOME/.claude/hooks/pre-gh-pr-check.sh\""
+timeout       = 10
+statusMessage = "PR 本文・コメントを検査中"
+
 
 ## 終了時差分検査
 

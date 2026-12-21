@@ -472,6 +472,8 @@ main() {
 
     ".claude/hooks/pre-bash-guard.py"
     ".claude/hooks/pre-bash-guard.sh"
+    ".claude/hooks/pre-gh-pr-check.py"
+    ".claude/hooks/pre-gh-pr-check.sh"
     ".claude/hooks/statusline.sh"
     ".claude/hooks/stop-diff-check.py"
     ".claude/hooks/stop-diff-check.sh"
@@ -484,6 +486,7 @@ main() {
     ".hermes/hooks/pre-tool-guard.py"
     ".hermes/hooks/pre-tool-guard.sh"
     ".hermes/prefill-messages.json"
+    ".local/bin/check-local-context"
     ".local/bin/start-cua-driver-mcp"
     ".local/bin/start-playwright-extension-mcp"
   )

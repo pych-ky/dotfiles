@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# 対象リポジトリ向けローカル環境固有記述の検査フック
+
+set -uo pipefail
+
+# フック置き場のリンクから呼ばれても、リポジトリ内のエンジンを使う
+script_dir="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+# 作業場所の mise 設定に依存せず Python を選択
+python="$(mise -C "$HOME" which python3 2>/dev/null)" || python=python3
+
+exec "$python" -I "$script_dir/deny_local_context.py" "$@"
