@@ -67,7 +67,8 @@ def split_shell_commands(command_text: str) -> list[list[str]]:
     commands: list[list[str]] = []
     current: list[str] = []
     for tok in tokens:
-        if tok in {";", "&&", "||", "|", "&", "\n"}:
+        # 隣り合う演算子と改行（&&\n、\n\n など）は1つのトークンになる
+        if tok and all(ch in ";&|\n" for ch in tok):
             if current:
                 commands.append(current)
                 current = []
@@ -92,7 +93,7 @@ def parse_gh_pr_invocations(
     cwd = initial_cwd
     invocations: list[tuple[Path, str, list[tuple[str, str]], list[tuple[str, Path, bool]]]] = []
 
-    for tokens in cmd_list:
+    for cmd_idx, tokens in enumerate(cmd_list):
         pos = 0
         while pos < len(tokens) and (ASSIGNMENT_RE.match(tokens[pos]) or tokens[pos] in {"env", "command"}):
             pos += 1
@@ -157,9 +158,10 @@ def parse_gh_pr_invocations(
                 if val == "-":
                     used_heredoc = True
                 elif val:
-                    # 同じ入力のほかの処理がパスに触れていれば、実行時には内容が変わり得る
-                    name = re.escape(Path(val).name)
-                    touched = len(re.findall(rf"(?<![\w.-]){name}(?![\w.-])", command)) > 1
+                    # 前のコマンドかヒアドキュメントの本文がパスに触れていれば、実行時には内容が変わり得る
+                    pattern = rf"(?<![\w.-]){re.escape(Path(val).name)}(?![\w.-])"
+                    earlier = heredoc_bodies + [tok for prev in cmd_list[:cmd_idx] for tok in prev]
+                    touched = any(re.search(pattern, text) for text in earlier)
                     files.append((f"gh pr {action} --body-file:{val}", cwd / Path(val).expanduser(), touched))
             elif arg == "<<<" and idx + 1 < len(argv):
                 idx += 1

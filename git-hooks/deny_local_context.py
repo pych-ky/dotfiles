@@ -458,7 +458,8 @@ def parse_unified_added_lines(diff_text: str) -> dict[str, list[tuple[int, str]]
             prefix_cols = 1
             continue
         if raw.startswith("+++ "):
-            target = raw[4:]
+            # Git は空白を含むファイル名の後ろにタブを付ける
+            target = raw[4:].removesuffix("\t")
             if target == "/dev/null":
                 current_path = None
             else:
