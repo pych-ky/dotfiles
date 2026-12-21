@@ -10,13 +10,31 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 
 
-def load_guard():
-    """共通ガードの読み込み"""
-    source = Path(__file__).resolve().parents[2] / ".claude/hooks/pre-bash-guard.py"
-    spec = importlib.util.spec_from_file_location("pre_bash_guard", source)
-    guard = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(guard)
-    return guard
+def load_hook(name):
+    """共通フックの読み込み"""
+    source = Path(__file__).resolve().parents[2] / f".claude/hooks/{name}.py"
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), source)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def gh_pr_violation(command, workdir):
+    """対象リポジトリへの PR の本文・タイトルの拒否理由"""
+    try:
+        check = load_hook("pre-gh-pr-check")
+        if workdir and Path(workdir).is_absolute():
+            return check.find_violation({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": workdir}, antigravity=False)
+        # 端末は前回の cd の移動先で動くが、フックの入力にはその場所がないため、宛先や本文ファイルを推測しない
+        if "gh" in command and "pr" in command and check.parse_gh_pr_invocations(command, Path("/")) and check.load_engine().load_rules() is not None:
+            return (
+                "local-context-guard: Hermes では gh pr create / edit / comment を実行する作業場所を検査で確かめられません。"
+                "workdir に実際の作業場所の絶対パスを指定して実行し直してください。"
+            )
+        return None
+    except Exception:
+        # ほかのエージェントと同じく、PR の検査の故障で一般のコマンド実行を止めない
+        return None
 
 
 def tool_paths(tool, arguments):
@@ -39,10 +57,12 @@ def main():
     try:
         event = json.load(sys.stdin)
         tool, arguments, cwd = event["tool_name"], event["tool_input"], event["cwd"]
-        guard = load_guard()
+        guard = load_hook("pre-bash-guard")
         try:
             if tool == "terminal":
                 guard.scan(arguments["command"], arguments.get("workdir") or cwd)
+                if reason := gh_pr_violation(arguments["command"], arguments.get("workdir")):
+                    raise guard.Denied(reason)
             elif any(guard.credential_path(path, cwd) for path in tool_paths(tool, arguments)):
                 raise guard.Denied("認証情報ファイルの直接読み取り・変更は許可していません。")
         except guard.Denied as error:
