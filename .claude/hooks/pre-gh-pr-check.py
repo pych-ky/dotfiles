@@ -250,9 +250,12 @@ def main() -> int:
     antigravity = sys.argv[1:] == ["--antigravity"]
     try:
         reason = find_violation(json.load(sys.stdin), antigravity=antigravity)
-    except Exception:
-        # 想定外の入力や内部障害では一般のコマンド実行を妨げない
-        reason = None
+    except Exception as exc:
+        # 検査できないまま PR の本文・コメントを送らないよう止める
+        reason = (
+            f"local-context-guard: 検査中にエラーが発生したため実行を止めました（{type(exc).__name__}: {exc}）。"
+            "原因を直してから実行し直してください。"
+        )
     emit_decision(reason, antigravity=antigravity)
     return 0
 

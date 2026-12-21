@@ -17,7 +17,7 @@
       {
         "type": "command",
         "matcher": "Bash",
-        "bash": "output=\"$(\"$HOME/.claude/hooks/pre-gh-pr-check.sh\")\" || exit 0; [ -z \"$output\" ] || { printf '%s\\n' \"$output\"; exit 2; }",
+        "bash": "output=\"$(\"$HOME/.claude/hooks/pre-gh-pr-check.sh\")\" || exit 2; [ -z \"$output\" ] || { printf '%s\\n' \"$output\"; exit 2; }",
         "timeout": 10
       },
       {
