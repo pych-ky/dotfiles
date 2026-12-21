@@ -168,13 +168,10 @@ APPLESCRIPT
     return 0
   }
 
-  # サービス常駐アプリと休止中の Typeless はログイン項目から外す
-  for login_item_app in \
-    /Applications/logioptionsplus.app \
-    /Applications/Typeless.app; do
-    run_and_record \
-      "remove login item: ${login_item_app##*/}" \
-      osascript - "$login_item_app" "${login_item_app##*/}" <<'APPLESCRIPT'
+  # サービス常駐アプリはログイン項目から外す
+  run_and_record \
+    'remove login item: logioptionsplus.app' \
+    osascript - /Applications/logioptionsplus.app logioptionsplus.app <<'APPLESCRIPT'
 -- 対象アプリのログイン項目を削除
 on run argv
   set targetPath to item 1 of argv
@@ -191,7 +188,6 @@ on run argv
   if removedItem then return "changed: removed login item: " & item 2 of argv
 end run
 APPLESCRIPT
-  done
 
   for login_item_app in \
     "/Applications/Aqua Voice.app" \
@@ -301,7 +297,6 @@ sudo -k 2>/dev/null || true
 trap - EXIT
 
 run_setup 'Git settings' "$repo_dir/scripts/setup-git.sh"
-run_setup 'Typeless settings' "$repo_dir/scripts/setup-typeless.sh"
 run_setup --optional 'Orca settings' "$repo_dir/scripts/setup-orca.sh"
 run_setup 'Menu bar settings' "$repo_dir/scripts/setup-menubar.sh"
 

@@ -106,7 +106,6 @@ cask "aqua-voice"
 cask "karabiner-elements"
 cask "logi-options+"
 cask "rectangle"
-cask "typeless"
 
 ### ランチャー / クリップボード
 
