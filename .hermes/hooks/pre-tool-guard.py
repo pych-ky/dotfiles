@@ -32,9 +32,12 @@ def gh_pr_violation(command, workdir):
                 "workdir に実際の作業場所の絶対パスを指定して実行し直してください。"
             )
         return None
-    except Exception:
-        # ほかのエージェントと同じく、PR の検査の故障で一般のコマンド実行を止めない
-        return None
+    except Exception as exc:
+        # 検査できないまま PR の本文・コメントを送らないよう止める
+        return (
+            f"local-context-guard: 検査中にエラーが発生したため実行を止めました（{type(exc).__name__}: {exc}）。"
+            "原因を直してから実行し直してください。"
+        )
 
 
 def tool_paths(tool, arguments):
