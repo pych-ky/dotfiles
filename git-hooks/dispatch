@@ -48,7 +48,7 @@ ignores_repo() {
   return 1
 }
 
-# IGNORE_GLOBAL_HOOKS は secretlint・denylist だけを省略
+# IGNORE_GLOBAL_HOOKS は secretlint・denylist・ローカル環境記述の検査だけを省略
 hooks_dir="$(cd "$(dirname "$0")" && pwd)"
 ignore_file="$(dirname "$hooks_dir")/IGNORE_GLOBAL_HOOKS"
 git_root="$(git rev-parse --show-superproject-working-tree 2>/dev/null || true)"
@@ -106,6 +106,13 @@ if ((! skip_global_checks)) &&
   [[ "$hook_name" == pre-commit || "$hook_name" == pre-push ]] &&
   [[ -x "$deny_private_strings" ]]; then
   run_with_stdin "$deny_private_strings" "$hook_name" "$@" || exit $?
+fi
+
+deny_local_context="$(dirname "$0")/deny-local-context"
+if ((! skip_global_checks)) &&
+  [[ "$hook_name" == pre-commit || "$hook_name" == commit-msg || "$hook_name" == pre-push ]] &&
+  [[ -x "$deny_local_context" ]]; then
+  run_with_stdin "$deny_local_context" "$hook_name" "$@" || exit $?
 fi
 
 if [[ -x "$local_hook" ]]; then

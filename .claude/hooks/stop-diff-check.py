@@ -6,6 +6,7 @@ from __future__ import annotations
 import codecs
 import fcntl
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -698,6 +699,7 @@ def analyze_repo_turn_diff(repo_root: str, baseline: dict, notified: set[str]) -
     personal_test_files: list[str] = []
     modified_doc_files: list[str] = []
     new_doc_files: list[str] = []
+    local_context_added: dict[str, list[str]] = {}
     code_changed = False
 
     for rel_path in sorted(changed_paths):
@@ -742,6 +744,10 @@ def analyze_repo_turn_diff(repo_root: str, baseline: dict, notified: set[str]) -
 
         if not net_hunks:
             continue
+
+        added_for_context = [line for _, added in net_hunks for line in added]
+        if added_for_context or is_new:
+            local_context_added[rel_path] = added_for_context
 
         if is_doc_file(rel_path):
             if is_new and Path(rel_path).suffix.lower() in {".md", ".mdx"}:
@@ -854,7 +860,33 @@ def analyze_repo_turn_diff(repo_root: str, baseline: dict, notified: set[str]) -
         "明示依頼がない実装後のユニットテスト追加は行わず、E2Eで見逃す具体的失敗モードの事前列挙がない分離テストは削る",
     )
     add_finding(debug_files, "デバッグ出力・ブレークポイントの残存候補", "依頼外のデバッグ記述なら削除する")
+    context_hits = inspect_local_context(repo_root, local_context_added) if local_context_added else {}
+    for rule, paths in sorted(context_hits.items()):
+        add_finding(
+            sorted(paths),
+            f"対象リポジトリに含めないローカル環境固有の記述 {rule}",
+            "ローカル固有のツール名・個人スキル・個人環境への言及を削除または書き換える",
+        )
     return findings
+
+
+def inspect_local_context(repo_root: str, added_by_path: dict[str, list[str]]) -> dict[str, set[str]]:
+    """共通の検出エンジンで追加行を検査し、該当したルールと理由ごとにファイルを返す"""
+    source = Path(__file__).resolve().parents[2] / "git-hooks/deny_local_context.py"
+    try:
+        spec = importlib.util.spec_from_file_location("deny_local_context", source)
+        engine = importlib.util.module_from_spec(spec)
+        # dataclass の型解決にモジュールの登録が必要
+        sys.modules[spec.name] = engine
+        sys.dont_write_bytecode = True
+        spec.loader.exec_module(engine)
+        findings = engine.inspect_added_lines(repo_root, added_by_path)
+    except Exception:
+        return {}
+    hits: dict[str, set[str]] = {}
+    for item in findings:
+        hits.setdefault(f"[{item.rule_id}] {item.reason}", set()).add(item.location.removeprefix("path:"))
+    return hits
 
 
 def review_turn_diff(state: dict, *, before_report: bool) -> str | None:
