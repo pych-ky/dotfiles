@@ -153,7 +153,6 @@ brew bundle upgrade --file=macos/Brewfile
 
 - Git は `./scripts/setup-git.sh`
 - macOS は `./scripts/setup-macos.sh`。電源管理も反映する場合は事前に `sudo -v` で認証する
-- Typeless は `./scripts/setup-typeless.sh`
 - Orca は `./scripts/setup-orca.sh`
 - メニューバーは `./scripts/setup-menubar.sh`
 - Codex Custom Pets は `./scripts/setup-pets.sh`
