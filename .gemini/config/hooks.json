@@ -13,6 +13,15 @@
       }
     ]
   },
+  "context-budget-guard": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "/usr/bin/python3 -I \"$HOME/.gemini/antigravity-cli/context-budget-guard.py\"",
+        "timeout": 5
+      }
+    ]
+  },
   "agent-diff-check": {
     "PreInvocation": [
       {
