@@ -480,6 +480,7 @@ main() {
     ".claude/hooks/stop-language-check.py"
     ".claude/hooks/stop-language-check.sh"
     ".copilot/statusline.sh"
+    ".gemini/antigravity-cli/context-budget-guard.py"
     ".gemini/antigravity-cli/pre-tool-guard.py"
     ".gemini/antigravity-cli/statusline.py"
     ".gemini/config/rules/orca.md"
