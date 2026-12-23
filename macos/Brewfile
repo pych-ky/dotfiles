@@ -4,6 +4,7 @@
 
 ## 外部 tap
 
+tap "docker/tap"
 tap "hyper-mcp-rs/tap"
 tap "stablyai/orca"
 
@@ -59,6 +60,7 @@ cask "antigravity-cli"
 cask "copilot-cli"
 brew "hyper-mcp-rs/tap/hyper-mcp-remote"
 brew "playwright-mcp"
+cask "docker/tap/sbx", trusted: true
 
 ### クラウド / IaC / ポリシー / Kubernetes
 
