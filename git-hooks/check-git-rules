@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# コミット件名・ブランチ名・AI 名義の共著表記・ほかの持ち主の main への push の検査フック
+
+set -uo pipefail
+
+# フック置き場のリンクから呼ばれても、リポジトリ内の検査を使う
+script_dir="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+# 作業場所の mise 設定に依存せず Python を選択
+python="$(mise -C "$HOME" which python3 2>/dev/null)" || python=python3
+
+exec "$python" -I "$script_dir/check_git_rules.py" "$@"

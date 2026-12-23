@@ -15,6 +15,12 @@ class Denied(Exception):
 CREDENTIAL_REASON = "認証情報ファイルの直接読み取り・持ち出しは許可していません。"
 DESTRUCTIVE_REASON = "強制的な変更破棄、検証の迂回、ディスクの破壊は許可していません。"
 GOOGLE_MODEL_REASON = "Gemini CLI への自動依頼や、Gemini のモデルを呼ぶ Google API への直接接続は禁止されています。"
+GHTKN_REASON = "ghtkn の exec・get・git-credential は許可していません。GitHub の操作は git と認証済みの gh を使ってください。"
+PACKAGE_RUNNER_REASON = (
+    "その場でパッケージを取得・実行するコマンド（npx・pnpx・pnx・bunx・npm exec・npm x・pnpm dlx・yarn dlx・bun x・各ツールの create）は、"
+    "1Password の認証を求めることがあるため許可していません。端末にある既存コマンド（Markdown の検査は markdownlint-cli2）か、"
+    "プロジェクトの依存を npm run・pnpm exec で使ってください。必要なら本人に手動での実行を頼んでください。"
+)
 
 # 各行は「コマンド 引数…」の正規表現で、各語に全体一致する引数がこの順に現れれば拒否する（間に他の引数があってもよい）
 SECRET_OUTPUTS = r"""
@@ -36,7 +42,6 @@ SECRET_OUTPUTS = r"""
     gcloud secrets versions access
     gh auth status --show-token|-t
     gh auth token|git-credential
-    ghtkn exec|get|git-credential
     git credential fill
     git credential-.+
     kubectl|oc config view --raw|--flatten
@@ -74,6 +79,7 @@ EXEC_OVERRIDES = r"""
 RULES = [
     (reason, line.split())
     for table, reason in (
+        ("ghtkn exec|get|git-credential", GHTKN_REASON),
         (SECRET_OUTPUTS, "資格情報や秘密値を直接出力・取得する操作は許可していません。"),
         (DESTRUCTIVE_OPERATIONS, DESTRUCTIVE_REASON),
         (EXEC_OVERRIDES, "保護機構や認証処理を迂回する実行設定は許可していません。"),
@@ -92,6 +98,15 @@ GOOGLE_MODEL_URL = re.compile(r"""
     (?:\.(?:[\w-]+\.rep|mtls))? \.googleapis\.com\.?
     (?::[0-9]+)? (?P<target>[/?\#]\S*)?
 """, re.X | re.I)
+# その場でパッケージを取得・実行するコマンドと、同じ働きのサブコマンド（値を取るオプションの値はサブコマンドと見なさない）
+PACKAGE_RUNNERS = {"bunx", "npx", "pnpx", "pnx"}
+PACKAGE_RUNNER_SUBCOMMANDS = {
+    "bun": {"create", "x"},
+    "npm": {"create", "exec", "x"},
+    "pnpm": {"create", "dlx"},
+    "yarn": {"create", "dlx"},
+}
+PACKAGE_MANAGER_VALUE_OPTIONS = {"-C", "-F", "-w", "--cwd", "--dir", "--filter", "--prefix", "--workspace"}
 HTTP_CLIENTS = {"curl", "http", "https", "wget", "xh", "xhs"}
 HTTP_DATA_OPTIONS = {
     "-d", "-e", "-H", "-o", "-w", "--data", "--data-ascii", "--data-binary", "--data-raw",
@@ -267,8 +282,19 @@ def google_model_command(command, args):
     )
 
 
+def package_runner(command, args):
+    """その場でパッケージを取得・実行するコマンドか判定（サブコマンドは最初の位置引数で見る）"""
+    if command in PACKAGE_RUNNERS:
+        return True
+    subcommands = PACKAGE_RUNNER_SUBCOMMANDS.get(command, ())
+    for option, arg in zip([command, *args], args):
+        if not arg.startswith("-") and option not in PACKAGE_MANAGER_VALUE_OPTIONS:
+            return arg in subcommands
+    return False
+
+
 def check_common(argv, cwd):
-    """秘密の取得・重大な破壊・保護機構の迂回にあたるコマンドを拒否"""
+    """秘密の取得・重大な破壊・保護機構の迂回・その場でのパッケージ取得にあたるコマンドを拒否"""
     command, args = os.path.basename(argv[0]).casefold(), argv[1:]
     # 除外指定（--exclude の値・! で始まる glob）、ファイルの絞り込み条件（--include・rg の glob と type）の値と数値は読み取り対象ではない
     operands = [
@@ -286,6 +312,8 @@ def check_common(argv, cwd):
             command == "env" and all(arg.startswith("-") or "=" in arg for arg in args)
         ):
             raise Denied("環境変数の一括出力・秘密値の表示は許可していません。")
+        if package_runner(command, args):
+            raise Denied(PACKAGE_RUNNER_REASON)
     if command == "rm" and in_order([r"--recursive|-[A-Za-z]*[rR][A-Za-z]*"], args):
         for target in args:
             path = os.path.realpath(os.path.join(cwd, expand(target)))

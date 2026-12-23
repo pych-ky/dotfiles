@@ -101,6 +101,12 @@ if ((! skip_global_checks)) && [[ "$hook_name" == pre-commit ]]; then
   fi
 fi
 
+check_git_rules="$(dirname "$0")/check-git-rules"
+if [[ "$hook_name" == commit-msg || "$hook_name" == pre-push ]] &&
+  [[ -x "$check_git_rules" ]]; then
+  run_with_stdin "$check_git_rules" "$hook_name" "$@" || exit $?
+fi
+
 deny_private_strings="$(dirname "$0")/deny-private-strings"
 if ((! skip_global_checks)) &&
   [[ "$hook_name" == pre-commit || "$hook_name" == pre-push ]] &&

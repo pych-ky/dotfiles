@@ -6,38 +6,66 @@ import os
 from pathlib import Path
 import re
 import sys
-import tomllib
 
 REPO = Path(__file__).resolve().parents[1]
+AGENTS = Path.home() / ".config/agents"
 RULES = Path.home() / ".gemini/config/rules"
 FILE_LIMIT = 24000
+# Lower this whenever cleanup shrinks the merged instructions.
+LIMIT = 28259
 
 
-# Enforce the local budget and flag long or repeated instructions.
-def check_size(body):
-    config = REPO / "etc/codex/config.toml"
-    limit = tomllib.loads(config.read_text())["project_doc_max_bytes"]
-    # Keep 16 KiB for project and thread instructions in the combined Codex warning.
-    budget = limit - 16 * 1024
-    lines = body.splitlines()
-    size = f"{len(lines)} lines, {len(body)} bytes"
-    if len(body) > budget:
-        sys.exit(
-            f"error: merged instructions ({size}) exceed the local budget of {budget} bytes. "
-            "Consolidate rules without dropping requirements."
-        )
-    if len(lines) >= 200 or len(body) >= 32 * 1024:
-        print(
-            f"warning: merged instructions ({size}). Review repeated rules and optional examples. "
-            "Antigravity's shared 20,000-token budget is not checked here.",
-            file=sys.stderr,
-        )
+# Size each section to show where to cut.
+def sections(body):
+    rows, name, size = [], "(title)", 0
+    for line in body.splitlines(keepends=True):
+        if line.startswith((b"## ", b"### ")):
+            rows.append((size, name))
+            name, size = line.decode().strip(), 0
+        size += len(line)
+    rows.append((size, name))
+    return "".join(f"{size:>8,}  {name}\n" for size, name in rows if size)
+
+
+# Map the lowercase names of the reference files next to an instruction source to their paths.
+def references(directory):
+    return {path.name.lower(): path for path in directory.glob("*.md") if path.name != "AGENTS.md"}
+
+
+# Stop on oversized instructions, repeated rules, and reference files that agents cannot find.
+def check(body):
+    errors = []
     seen = {}
-    for number, line in enumerate(lines, 1):
+    for number, line in enumerate(body.splitlines(), 1):
         if line.startswith(b"- "):
             first = seen.setdefault(line, number)
             if first != number:
-                print(f"warning: possible duplicate rule at merged lines {first} and {number}", file=sys.stderr)
+                errors.append(f"duplicate rule at merged lines {first} and {number}")
+    text = body.decode()
+    public = references(REPO / ".config/agents")
+    # The private instructions are linked from their own repository.
+    local = (AGENTS / "AGENTS.local.md").resolve().parent
+    private = {} if local == AGENTS.resolve() else references(local)
+    for name in sorted(public.keys() & private.keys()):
+        errors.append(f"reference file name is used by both public and private instructions: {name}")
+    known = public | private
+    cited = {name.lower() for name in re.findall(r"~/\.config/agents/([\w.-]+\.md)", text)}
+    for name in sorted(cited - known.keys() - {"agents.md"}):
+        errors.append(f"cited reference file does not exist: ~/.config/agents/{name}")
+    for name in sorted(known.keys() - cited):
+        errors.append(f"reference file is not cited in the instructions: {known[name]}")
+    if re.search(r"@\S*\.config/agents/", text):
+        errors.append("a reference file is cited with a leading @, which loads it at startup. Remove the @.")
+    size = len(body)
+    if size > LIMIT:
+        sys.stderr.write(sections(body))
+        errors.append(
+            f"merged instructions ({size:,} bytes) exceed the limit of {LIMIT:,} bytes by {size - LIMIT:,}. "
+            "Remove a rule or move it to a reference file or a repository's AGENTS.md."
+        )
+    if errors:
+        sys.exit("\n".join(f"error: {error}" for error in errors))
+    print(f"info: agent instructions: {size:,} / {LIMIT:,} bytes ({LIMIT - size:,} left)")
 
 
 # Mark extra rules as always active and fingerprint them to detect local edits.
@@ -102,7 +130,7 @@ def obsolete_rules(names):
 # Stage the rule files and verify that they preserve the full text.
 def prepare(directory):
     body = (directory / "combined.md").read_bytes()
-    check_size(body)
+    check(body)
     parts = split(body)
     while len(parts) < 2:
         parts.append(b"")
