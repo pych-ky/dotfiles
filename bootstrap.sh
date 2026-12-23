@@ -333,6 +333,9 @@ run_setup --optional 'Agent Skills' "$repo_dir/scripts/setup-skills.sh"
 step 'Cua Driver'
 run_setup 'Cua Driver' "$repo_dir/scripts/setup-cua-driver.sh"
 
+step 'Docker Sandboxes'
+run_setup --optional 'Docker Sandboxes' "$repo_dir/scripts/setup-sbx.sh"
+
 step 'Private settings'
 setup_private_overlay
 
