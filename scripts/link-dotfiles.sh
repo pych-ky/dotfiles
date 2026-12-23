@@ -343,6 +343,13 @@ install_agent_instructions() {
   rm -rf -- "$split_dir"
   ((status == 0)) || return "$status"
 
+  # 規約から引用する参照ファイルを規約と同じ場所に置く
+  local reference
+  for reference in "$repo_dir"/.config/agents/*.md; do
+    [[ "${reference##*/}" == AGENTS.md ]] ||
+      install_file link ".config/agents/${reference##*/}" ".config/agents/${reference##*/}" || return
+  done
+
   install_file link "scripts/link-dotfiles.sh" ".local/bin/link-dotfiles" &&
     install_file link ".config/agents/check-git-name.py" ".config/agents/check-git-name.py" &&
     install_file link ".claude/CLAUDE.global.md" ".claude/CLAUDE.md" &&
