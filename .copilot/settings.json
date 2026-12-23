@@ -12,13 +12,19 @@
       {
         "type": "command",
         "matcher": "Bash",
-        "bash": "output=\"$(\"$HOME/.claude/hooks/pre-bash-guard.sh\")\" || exit 2; [ -z \"$output\" ] || { printf '%s\\n' \"$output\"; exit 2; }"
+        "bash": "output=\"$(\"$HOME/.claude/hooks/pre-bash-guard.sh\")\" || exit 2; [ -z \"$output\" ] || printf '%s' \"$output\" | jq -ce '.hookSpecificOutput | select(.permissionDecision == \"deny\") | del(.hookEventName)' || exit 2"
       },
       {
         "type": "command",
         "matcher": "Bash",
-        "bash": "output=\"$(\"$HOME/.claude/hooks/pre-gh-pr-check.sh\")\" || exit 2; [ -z \"$output\" ] || { printf '%s\\n' \"$output\"; exit 2; }",
-        "timeout": 10
+        "bash": "\"$HOME/.claude/hooks/pre-gh-pr-check.sh\" --copilot || exit 2",
+        "timeout": 120
+      },
+      {
+        "type": "command",
+        "matcher": "linear-server-.*|atlassian-.*|playwright-.*|cua-driver-.*",
+        "bash": "\"$HOME/.claude/hooks/pre-mcp-post-check.sh\" --copilot || exit 2",
+        "timeout": 120
       },
       {
         "type": "command",

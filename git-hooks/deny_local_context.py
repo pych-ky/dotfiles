@@ -4,17 +4,41 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
+import hashlib
 import importlib.util
+import json
 import os
 import re
 import subprocess
 import sys
+import time
 import tomllib
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Iterable
 
 DEFAULT_SCOPES = frozenset({"content", "commit_msg", "text", "path"})
+JUDGE_RULE_ID = "ai-judge"
+# コミットは push のときにもう一度判定するため、長く待たせない
+JUDGE_TIMEOUT_SECONDS = 45
+# 投稿のフックの制限時間（120秒）より先に終わらせ、判定できないまま通過するのを防ぐ
+JUDGE_STRICT_TIMEOUT_SECONDS = 110
+JUDGE_WORKERS = 4
+JUDGE_CACHE_DAYS = 30
+JUDGE_REASON_MAX_CHARS = 200
+JUDGE_SCHEMA = json.dumps(
+    {
+        "type": "object",
+        "properties": {"violation": {"type": "boolean"}, "reason": {"type": "string"}},
+        "required": ["violation", "reason"],
+        "additionalProperties": False,
+    }
+)
+PROSE_EXTS = frozenset({".adoc", ".md", ".mdx", ".rst", ".txt"})
+COMMENT_LINE_RE = re.compile(r"^\s*(?:#|//|/\*|\*|--|<!--)\s*\S")
 ZERO_SHA_RE = re.compile(r"^0+$")
 SCISSORS_RE = re.compile(r"^#\s*-+\s*>8\s*-+\s*$")
 HUNK_HEADER_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
@@ -52,6 +76,15 @@ class SkillConfig:
 
 
 @dataclass(frozen=True)
+class JudgeConfig:
+    model: str
+    prompt: str
+    advice: str = ""
+    max_chars: int = 8000
+    daily_limit: int = 500
+
+
+@dataclass(frozen=True)
 class RulesConfig:
     rules_path: Path
     include_remotes: tuple[str, ...] = ()
@@ -59,6 +92,11 @@ class RulesConfig:
     skills: SkillConfig = field(default_factory=SkillConfig)
     rules: tuple[Rule, ...] = ()
     allows: tuple[AllowEntry, ...] = ()
+    judge: JudgeConfig | None = None
+    post_tools: tuple[re.Pattern[str], ...] = ()
+    script_tools: tuple[re.Pattern[str], ...] = ()
+    script_destination: re.Pattern[str] | None = None
+    tool_allow: tuple[tuple[re.Pattern[str], frozenset[str]], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -66,6 +104,10 @@ class Finding:
     location: str
     rule_id: str
     reason: str
+
+
+class JudgeUnavailable(Exception):
+    """AI による判定を実行できなかった理由"""
 
 
 def default_rules_path() -> Path:
@@ -185,6 +227,18 @@ def load_rules() -> RulesConfig | None:
             )
         )
 
+    judge_cfg = data.get("judge")
+    judge = None
+    if judge_cfg:
+        judge = JudgeConfig(
+            model=str(judge_cfg["model"]),
+            prompt=str(judge_cfg["prompt"]),
+            advice=str(judge_cfg.get("advice", "")),
+            max_chars=int(judge_cfg.get("max_chars", JudgeConfig.max_chars)),
+            daily_limit=int(judge_cfg.get("daily_limit", JudgeConfig.daily_limit)),
+        )
+
+    posts_cfg = data.get("posts", {})
     return RulesConfig(
         rules_path=path,
         include_remotes=tuple(include_remotes),
@@ -192,6 +246,14 @@ def load_rules() -> RulesConfig | None:
         skills=skills,
         rules=tuple(rules),
         allows=tuple(allows),
+        judge=judge,
+        post_tools=tuple(re.compile(pat) for pat in posts_cfg.get("mcp_tools", [])),
+        script_tools=tuple(re.compile(pat) for pat in posts_cfg.get("script_tools", [])),
+        script_destination=re.compile(dest) if (dest := posts_cfg.get("script_destination")) else None,
+        tool_allow=tuple(
+            (re.compile(entry["prefix"]), frozenset(name.lower() for name in entry["allow"]))
+            for entry in data.get("mcp_allow", [])
+        ),
     )
 
 
@@ -527,6 +589,166 @@ def all_rules_for_repo(config: RulesConfig, repo_root: Path | None) -> list[Rule
     return [*config.rules, *build_dynamic_skill_rules(config, repo_root)]
 
 
+def judge_text(config: RulesConfig, rel_path: str, lines: Iterable[str]) -> str:
+    """AI の判定に渡す文章（許可リストの行と文字のない行を除く）"""
+    return "\n".join(
+        line.rstrip()
+        for line in lines
+        if re.search(r"\w", line)
+        and not is_allowed(config, rel_path=rel_path, rule_id=JUDGE_RULE_ID, line_text=line)
+    )
+
+
+def judge_content_text(config: RulesConfig, added_map: dict[str, list[tuple[int, str]]]) -> str:
+    """追加行のうち AI の判定に渡す文章（文書の行とコードのコメント行をファイル別の見出しで並べる）"""
+    parts: list[str] = []
+    for rel_path, numbered in added_map.items():
+        lines = [text for _line_no, text in numbered]
+        if Path(rel_path).suffix.lower() not in PROSE_EXTS:
+            lines = [line for line in lines if COMMENT_LINE_RE.match(line)]
+        body = judge_text(config, rel_path, lines)
+        if body:
+            parts.append(f"## {rel_path}\n{body}")
+    return "\n".join(parts)
+
+
+def split_chunks(text: str, limit: int) -> list[str]:
+    """行の途中で切らない、上限の字数ごとの分割（上限より長い行は上限で切る）"""
+    chunks: list[str] = []
+    current: list[str] = []
+    size = 0
+    for line in text.splitlines():
+        for start in range(0, len(line), limit):
+            piece = line[start : start + limit]
+            if current and size + len(piece) + 1 > limit:
+                chunks.append("\n".join(current))
+                current, size = [], 0
+            current.append(piece)
+            size += len(piece) + 1
+    if current:
+        chunks.append("\n".join(current))
+    return chunks
+
+
+def prepare_judge_state() -> Path:
+    """判定結果の控えと1日の回数を置くフォルダの用意（その日の最初に古い記録を削除）"""
+    state = Path.home() / ".local/state/local-context-judge"
+    state.mkdir(parents=True, exist_ok=True)
+    counter = state / f"calls-{date.today().isoformat()}"
+    if not counter.exists():
+        cutoff = time.time() - JUDGE_CACHE_DAYS * 86400
+        for old in state.iterdir():
+            try:
+                if old != counter and (old.name.startswith("calls-") or old.stat().st_mtime < cutoff):
+                    old.unlink()
+            except FileNotFoundError:
+                # 並行する別の検査が先に消した
+                pass
+        counter.touch()
+    return state
+
+
+def judge_once(judge: JudgeConfig, state: Path, text: str, timeout: int) -> tuple[bool, str]:
+    """1つの文章の判定結果 (違反か, 理由)（同じ文章は控えを使い、実行できなければ JudgeUnavailable）"""
+    key = hashlib.sha256("\0".join((judge.model, judge.prompt, text)).encode()).hexdigest()
+    cache_file = state / f"{key}.json"
+    try:
+        cached = json.loads(cache_file.read_text(encoding="utf-8"))
+        return bool(cached["violation"]), str(cached["reason"])
+    except (OSError, ValueError, KeyError):
+        pass
+
+    counter = state / f"calls-{date.today().isoformat()}"
+    with counter.open("a") as handle:
+        # 並列の判定がそろって上限を超えないよう、確認と加算を1件ずつ行う
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        if os.fstat(handle.fileno()).st_size >= judge.daily_limit:
+            raise JudgeUnavailable(f"1日の上限 {judge.daily_limit} 回に達しました")
+        handle.write(".")
+
+    # 入れ子のセッションのフックがコミット中のリポジトリに触れないよう、場所と Git の環境変数を外す
+    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    try:
+        proc = subprocess.run(
+            [
+                "claude", "-p", "次の文章を判定してください。",
+                "--model", judge.model,
+                "--system-prompt", judge.prompt,
+                "--tools", "",
+                "--setting-sources", "",
+                "--strict-mcp-config",
+                "--no-session-persistence",
+                "--disable-slash-commands",
+                "--output-format", "json",
+                "--json-schema", JUDGE_SCHEMA,
+            ],
+            input=text,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            cwd=state,
+            env=env,
+        )
+        outer = json.loads(proc.stdout)
+        if outer.get("is_error"):
+            raise JudgeUnavailable(str(outer.get("result") or "判定のコマンドがエラーを返しました")[:100])
+        result = outer["structured_output"]
+        violation, reason = result["violation"], str(result["reason"])[:JUDGE_REASON_MAX_CHARS]
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
+        raise JudgeUnavailable(f"判定のコマンドを実行できないか、結果を読めませんでした: {type(exc).__name__}") from exc
+
+    cache_file.write_text(json.dumps({"violation": violation, "reason": reason}, ensure_ascii=False), encoding="utf-8")
+    return violation, reason
+
+
+def judge_findings(config: RulesConfig, items: Iterable[tuple[str, str]], *, strict: bool) -> list[Finding]:
+    """文字列では決められない書き方の AI による判定（実行できないとき strict なら検出に加え、そうでなければ警告だけ）"""
+    judge = config.judge
+    if judge is None or os.environ.get("LOCAL_CONTEXT_JUDGE") == "off":
+        return []
+    jobs = [(location, chunk) for location, text in items for chunk in split_chunks(text, judge.max_chars)]
+    if not jobs:
+        return []
+    timeout = JUDGE_STRICT_TIMEOUT_SECONDS if strict else JUDGE_TIMEOUT_SECONDS
+
+    def run_job(chunk: str) -> tuple[bool, str] | JudgeUnavailable:
+        """並列に実行する1件の判定（実行できなければ例外を結果として返す）"""
+        try:
+            return judge_once(judge, prepare_judge_state(), chunk, timeout)
+        except JudgeUnavailable as exc:
+            return exc
+        except OSError as exc:
+            return JudgeUnavailable(f"判定の記録を保存できませんでした: {type(exc).__name__}")
+
+    # 同じ文章は1回だけ判定
+    chunks = list(dict.fromkeys(chunk for _location, chunk in jobs))
+    with ThreadPoolExecutor(max_workers=JUDGE_WORKERS) as pool:
+        results = dict(zip(chunks, pool.map(run_job, chunks)))
+
+    findings: list[Finding] = []
+    unavailable: tuple[str, str] | None = None
+    for location, chunk in jobs:
+        result = results[chunk]
+        if isinstance(result, JudgeUnavailable):
+            unavailable = unavailable or (location, str(result))
+        elif result[0]:
+            findings.append(Finding(location=location, rule_id=JUDGE_RULE_ID, reason=f"{result[1]} {judge.advice}".strip()))
+    if unavailable and strict:
+        findings.append(
+            Finding(
+                location=unavailable[0],
+                rule_id=f"{JUDGE_RULE_ID}-unavailable",
+                reason=f"AI による判定を実行できませんでした（{unavailable[1]}）。時間をおいてやり直すか、本人に確認してください",
+            )
+        )
+    elif unavailable:
+        print(
+            f"local-context-guard: AI による判定を実行できなかったため省きました（{unavailable[1]}）。push のときにもう一度判定します。",
+            file=sys.stderr,
+        )
+    return findings
+
+
 def check_pre_commit(config: RulesConfig, repo_root: Path) -> list[Finding]:
     """ステージ済みのパスと追加行を検査"""
     rules = all_rules_for_repo(config, repo_root)
@@ -574,6 +796,8 @@ def check_pre_commit(config: RulesConfig, repo_root: Path) -> list[Finding]:
                 numbered_lines=numbered,
             )
         )
+    if not findings:
+        findings = judge_findings(config, [("pre-commit", judge_content_text(config, added_map))], strict=False)
     return findings
 
 
@@ -582,7 +806,7 @@ def check_commit_msg(config: RulesConfig, repo_root: Path, msg_file: Path) -> li
     rules = all_rules_for_repo(config, repo_root)
     text = msg_file.read_text(encoding="utf-8", errors="replace")
     numbered = parse_commit_message_lines(text)
-    return scan_lines(
+    findings = scan_lines(
         config,
         rules,
         repo_root=repo_root,
@@ -591,6 +815,10 @@ def check_commit_msg(config: RulesConfig, repo_root: Path, msg_file: Path) -> li
         numbered_lines=numbered,
         location_prefix="commit-msg",
     )
+    if not findings:
+        message = judge_text(config, "COMMIT_EDITMSG", (line for _line_no, line in numbered))
+        findings = judge_findings(config, [("commit-msg", message)], strict=False)
+    return findings
 
 
 def commit_is_merge(repo_root: Path, commit: str) -> bool:
@@ -610,6 +838,7 @@ def check_pre_push(
     """push する各コミットのメッセージ・パス・追加行を検査"""
     rules = all_rules_for_repo(config, repo_root)
     findings: list[Finding] = []
+    judge_items: list[tuple[str, str]] = []
     seen_commits: set[str] = set()
 
     for raw_line in stdin_text.splitlines():
@@ -664,6 +893,9 @@ def check_pre_push(
                     location_prefix=f"commit:{short_sha}:msg",
                 )
             )
+            judge_items.append(
+                (f"commit:{short_sha}:msg", judge_text(config, "COMMIT_MSG", (line for _line_no, line in msg_lines)))
+            )
 
             # マージコミットは結合 diff（--cc）だけを見て、取り込んだ既存履歴の誤検知を防ぐ
             if commit_is_merge(repo_root, commit):
@@ -717,6 +949,9 @@ def check_pre_push(
                         location_prefix=f"commit:{short_sha}:{rel_path}",
                     )
                 )
+            judge_items.append((f"commit:{short_sha}", judge_content_text(config, added_map)))
+    if not findings:
+        findings = judge_findings(config, judge_items, strict=True)
     return findings
 
 
@@ -769,7 +1004,7 @@ def inspect_added_lines(repo_root: str | Path, added_by_path: dict[str, list[str
 def format_findings(findings: list[Finding], rules_path: Path) -> str:
     """検出結果を拒否メッセージに整形"""
     lines = ["local-context-guard: 対象リポジトリに含めない記述を検出しました。"]
-    # 検出行に秘密値が含まれ得るため、本文は表示しない
+    # 検出行に秘密値が含まれ得るため、本文は表示しない（AI の判定の理由に入る短い引用を除く）
     lines.extend(f"  - {item.location} [{item.rule_id}] {item.reason}" for item in findings)
     lines.append(f"判定ルールと許可リストは {rules_path} で管理されています。")
     return "\n".join(lines)
@@ -862,6 +1097,9 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"local-context-guard: 読み取れないファイルです: {args.file}", file=sys.stderr)
                 return 1
             findings = check_text(config, content, repo_root=repo_root, label=args.label)
+            if not findings:
+                body = judge_text(config, args.label, content.splitlines())
+                findings = judge_findings(config, [(args.label, body)], strict=True)
 
     except Exception as exc:
         print(f"local-context-guard: 検査中にエラーが発生しました: {exc}", file=sys.stderr)

@@ -20,15 +20,15 @@ def load_hook(name):
 
 
 def gh_pr_violation(command, workdir):
-    """対象リポジトリへの PR の本文・タイトルの拒否理由"""
+    """対象リポジトリへの PR・Issue の本文・タイトルの拒否理由"""
     try:
         check = load_hook("pre-gh-pr-check")
         if workdir and Path(workdir).is_absolute():
             return check.find_violation({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": workdir}, antigravity=False)
         # 端末は前回の cd の移動先で動くが、フックの入力にはその場所がないため、宛先や本文ファイルを推測しない
-        if "gh" in command and "pr" in command and check.parse_gh_pr_invocations(command, Path("/")) and check.load_engine().load_rules() is not None:
+        if "gh" in command and check.parse_gh_pr_invocations(command, Path("/")) and check.load_engine().load_rules() is not None:
             return (
-                "local-context-guard: Hermes では gh pr create / edit / comment を実行する作業場所を検査で確かめられません。"
+                "local-context-guard: Hermes では gh pr・gh issue の投稿を実行する作業場所を検査で確かめられません。"
                 "workdir に実際の作業場所の絶対パスを指定して実行し直してください。"
             )
         return None

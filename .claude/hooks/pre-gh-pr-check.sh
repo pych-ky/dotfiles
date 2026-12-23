@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# gh pr 実行前チェックの起動
+# gh pr・gh issue の投稿前チェックの起動
 
 # 作業場所の mise 設定に依存せず Python を選択
 python="$(mise -C "$HOME" which python3 2>/dev/null)" || python=python3

@@ -5,10 +5,10 @@ eval "$(/opt/homebrew/bin/brew shellenv bash)"
 # PATH 優先順: ~/.local/bin → Homebrew Git → OrbStack
 for dir in "$HOME/.orbstack/bin" "$HOMEBREW_PREFIX/opt/git/bin" "$HOME/.local/bin"; do
   [ -d "$dir" ] || continue
-  case ":$PATH:" in
-  *":$dir:"*) ;;
-  *) PATH="$dir:$PATH" ;;
-  esac
+  # 引き継いだ PATH の後ろにあっても先頭へ移す
+  PATH=":$PATH:"
+  PATH="$dir${PATH//:$dir:/:}"
+  PATH="${PATH%:}"
 done
 unset dir
 

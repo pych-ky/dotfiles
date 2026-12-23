@@ -126,8 +126,17 @@ matcher = "^Bash$"
 [[hooks.PreToolUse.hooks]]
 type          = "command"
 command       = "\"$HOME/.claude/hooks/pre-gh-pr-check.sh\""
-timeout       = 10
-statusMessage = "PR 本文・コメントを検査中"
+timeout       = 120
+statusMessage = "PR・Issue の本文・コメントを検査中"
+
+[[hooks.PreToolUse]]
+matcher = "^mcp__"
+
+[[hooks.PreToolUse.hooks]]
+type          = "command"
+command       = "\"$HOME/.claude/hooks/pre-mcp-post-check.sh\""
+timeout       = 120
+statusMessage = "MCP 経由の投稿を検査中"
 
 
 ## 終了時差分検査

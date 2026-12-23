@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# gh pr・gh issue の投稿を、送る前に検査してから gh の実体に渡すラッパー
+
+real=/opt/homebrew/bin/gh
+
+case "${1:-}" in
+pr | issue)
+  for arg in "${@:2}"; do
+    case "$arg" in
+    create | edit | comment | review)
+      # 作業場所の mise 設定に依存せず Python を選択
+      python="$(mise -C "$HOME" which python3 2>/dev/null)" || python=python3
+      exec "$python" -I "$HOME/.claude/hooks/pre-gh-pr-check.py" --wrap "$real" "$@"
+      ;;
+    esac
+  done
+  ;;
+esac
+
+exec "$real" "$@"
