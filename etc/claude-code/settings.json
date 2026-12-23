@@ -3,7 +3,7 @@
   "cleanupPeriodDays": 90,
   "env": {
     "CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR": "1",
-    "CLAUDE_CODE_SUBAGENT_MODEL": "claude-opus-5-5",
+    "CLAUDE_CODE_SUBAGENT_MODEL": "claude-opus-5-6",
     "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
     "GIT_TERMINAL_PROMPT": "0",
     "PLAYWRIGHT_MCP_OUTPUT_DIR": "/private/tmp/playwright-mcp",
@@ -322,7 +322,7 @@
     "claude-fable-5-2": {
       "effortLevel": "xhigh"
     },
-    "claude-opus-5-5": {
+    "claude-opus-5-6": {
       "effortLevel": "xhigh"
     }
   },
