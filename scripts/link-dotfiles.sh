@@ -386,6 +386,19 @@ install_claude_managed_config() {
   fi
 }
 
+# コマンドのガードを登録したエージェントの設定に、投稿の検査も登録されているか確認
+check_post_guards() {
+  local file hook status=0
+  while IFS= read -r file; do
+    for hook in pre-gh-pr-check pre-mcp-post-check; do
+      grep -q "$hook" "$repo_dir/$file" && continue
+      printf 'error: %s registers a command guard without %s\n' "$file" "$hook" >&2
+      status=1
+    done
+  done < <(git -C "$repo_dir" grep --untracked -lE 'pre-(bash|tool)-guard' -- '*.json' '*.toml' '*.yaml' '*.yml')
+  return "$status"
+}
+
 # dotfiles を配置・退避
 main() {
   while (($#)); do
@@ -435,6 +448,8 @@ main() {
     return 0
   fi
 
+  check_post_guards || return 1
+
   local files=(
     ## シェル
 
@@ -474,6 +489,8 @@ main() {
     ".claude/hooks/pre-bash-guard.sh"
     ".claude/hooks/pre-gh-pr-check.py"
     ".claude/hooks/pre-gh-pr-check.sh"
+    ".claude/hooks/pre-mcp-post-check.py"
+    ".claude/hooks/pre-mcp-post-check.sh"
     ".claude/hooks/statusline.sh"
     ".claude/hooks/stop-diff-check.py"
     ".claude/hooks/stop-diff-check.sh"
@@ -488,6 +505,7 @@ main() {
     ".hermes/hooks/pre-tool-guard.sh"
     ".hermes/prefill-messages.json"
     ".local/bin/check-local-context"
+    ".local/bin/gh"
     ".local/bin/start-cua-driver-mcp"
     ".local/bin/start-playwright-extension-mcp"
   )

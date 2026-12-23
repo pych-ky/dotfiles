@@ -279,7 +279,18 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$HOME/.claude/hooks/pre-gh-pr-check.sh\""
+            "command": "\"$HOME/.claude/hooks/pre-gh-pr-check.sh\"",
+            "timeout": 120
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.claude/hooks/pre-mcp-post-check.sh\"",
+            "timeout": 120
           }
         ]
       },

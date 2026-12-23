@@ -37,7 +37,17 @@
           {
             "type": "command",
             "command": "\"$HOME/.claude/hooks/pre-gh-pr-check.sh\" --antigravity || echo '{\"decision\":\"deny\",\"reason\":\"local-context-guard: 検査を実行できないため止めました\"}'",
-            "timeout": 10
+            "timeout": 120
+          }
+        ]
+      },
+      {
+        "matcher": "^(call_mcp_tool|mcp_.*)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.claude/hooks/pre-mcp-post-check.sh\" --antigravity || echo '{\"decision\":\"deny\",\"reason\":\"local-context-guard: 検査を実行できないため止めました\"}'",
+            "timeout": 120
           }
         ]
       },
