@@ -107,6 +107,11 @@ if [[ "$hook_name" == commit-msg || "$hook_name" == pre-push ]] &&
   run_with_stdin "$check_git_rules" "$hook_name" "$@" || exit $?
 fi
 
+check_agent_verify="$(dirname "$0")/check-agent-verify"
+if [[ "$hook_name" == pre-push && -x "$check_agent_verify" ]]; then
+  run_with_stdin "$check_agent_verify" "$hook_name" "$@" || exit $?
+fi
+
 deny_private_strings="$(dirname "$0")/deny-private-strings"
 if ((! skip_global_checks)) &&
   [[ "$hook_name" == pre-commit || "$hook_name" == pre-push ]] &&

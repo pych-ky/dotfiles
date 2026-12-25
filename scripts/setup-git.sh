@@ -39,6 +39,7 @@ mkdir -p "$hooks_dir"
 ln -sfh "$repo_dir/git-hooks/deny-private-strings" "$hooks_dir/deny-private-strings"
 ln -sfh "$repo_dir/git-hooks/deny-local-context" "$hooks_dir/deny-local-context"
 ln -sfh "$repo_dir/git-hooks/check-git-rules" "$hooks_dir/check-git-rules"
+ln -sfh "$repo_dir/git-hooks/check-agent-verify" "$hooks_dir/check-agent-verify"
 for hook in pre-commit prepare-commit-msg commit-msg post-commit pre-push \
   post-checkout post-merge pre-rebase post-rewrite pre-merge-commit; do
   ln -sfh "$repo_dir/git-hooks/dispatch" "$hooks_dir/$hook"

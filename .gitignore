@@ -63,6 +63,7 @@ etc/codex/tmp/
 !.claude/CLAUDE.global.md
 !.claude/CLAUDE.md
 !.claude/hooks/
+!.claude/skills/
 
 ## Hermes Agent
 
