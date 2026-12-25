@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# 共通規約・実行前ガードを AI ツールで確かめたかの検査フック
+
+set -uo pipefail
+
+[[ "${1:-}" == pre-push && "${3:-}" =~ github\.com[:/]pych-ky/dotfiles(-private)?(\.git)?/?$ ]] || exit 0
+
+# フック置き場のリンクから呼ばれても、リポジトリ内の検査を使う
+script_dir="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+# 作業場所の mise 設定に依存せず Python を選択
+python="$(mise -C "$HOME" which python3 2>/dev/null)" || python=python3
+
+exec "$python" -I "$script_dir/../.agents/skills/verify/scripts/verify.py" --pre-push "$2" "$3"
