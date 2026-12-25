@@ -31,9 +31,10 @@ settings = {
 }
 edits = [{"keyPath": key, "value": value, "mergeStrategy": "replace"} for key, value in settings.items()]
 homes = [Path.home() / ".codex"]
-orca_home = Path.home() / "Library/Application Support/orca/codex-runtime-home/home"
-if orca_home.is_dir():
-    homes.append(orca_home)
+orca_dir = Path.home() / "Library/Application Support/orca"
+for candidate in [orca_dir / "codex-runtime-home/home", *sorted((orca_dir / "codex-accounts").glob("*/home"))]:
+    if candidate.is_dir():
+        homes.append(candidate)
 
 for home in homes:
     process = subprocess.Popen(

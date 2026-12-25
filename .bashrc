@@ -2,8 +2,8 @@
 
 eval "$(/opt/homebrew/bin/brew shellenv bash)"
 
-# PATH 優先順: ~/.local/bin → Homebrew Git → OrbStack
-for dir in "$HOME/.orbstack/bin" "$HOMEBREW_PREFIX/opt/git/bin" "$HOME/.local/bin"; do
+# PATH 優先順: ~/.local/bin → Homebrew Git → libpq → OrbStack
+for dir in "$HOME/.orbstack/bin" "$HOMEBREW_PREFIX/opt/libpq/bin" "$HOMEBREW_PREFIX/opt/git/bin" "$HOME/.local/bin"; do
   [ -d "$dir" ] || continue
   # 引き継いだ PATH の後ろにあっても先頭へ移す
   PATH=":$PATH:"
@@ -21,7 +21,7 @@ eval "$(mise activate bash)"
 . "$HOME/.shell/functions/codex.sh"
 . "$HOME/.shell/functions/claude.sh"
 
-eval "$(fzf --bash)"
+[[ $- == *i* ]] && eval "$(fzf --bash)"
 
 . "$HOME/.aws/load-active-profile.sh"
 

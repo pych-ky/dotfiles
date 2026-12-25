@@ -94,7 +94,14 @@ def main() -> int:
     """標準入力のフック JSON を検査し、各エージェントの形式で判定を返す"""
     agent = sys.argv[1] if len(sys.argv) > 1 else ""
     gh_check = load_gh_check()
-    reason = find_violation(json.load(sys.stdin), gh_check.load_engine(), antigravity=agent == "--antigravity")
+    try:
+        reason = find_violation(json.load(sys.stdin), gh_check.load_engine(), antigravity=agent == "--antigravity")
+    except Exception as exc:
+        # 検査できないまま MCP 経由で投稿しないよう止める
+        reason = (
+            f"local-context-guard: 検査中にエラーが発生したため実行を止めました（{type(exc).__name__}: {exc}）。"
+            "原因を直してから実行し直してください。"
+        )
     gh_check.emit_decision(reason, agent=agent)
     return 0
 

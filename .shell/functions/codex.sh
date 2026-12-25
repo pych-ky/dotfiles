@@ -54,7 +54,7 @@ codex() {
     case "$arg" in
     --) break ;;
     -i | --image) pending_value=images ;;
-    -c | --config | --enable | --disable | --remote | --remote-auth-token-env | -m | --model | --local-provider | -s | --sandbox | -C | --cd | --add-dir | -a | --ask-for-approval)
+    -c | --config | --enable | --disable | --remote | --remote-auth-token-env | --env | -m | --model | --local-provider | -s | --sandbox | -C | --cd | --add-dir | -a | --ask-for-approval)
       pending_value=single
       ;;
     -*) ;;
@@ -66,7 +66,7 @@ codex() {
   done
 
   case "$subcommand" in
-  agents | login | logout | plugin | app-server | remote-control | app | completion | update | doctor | features | help | debug | exec-server | migrate-rollouts)
+  agents | login | logout | plugin | app-server | remote-control | app | completion | update | doctor | features | help | debug | exec-server | migrate-rollouts | migrate-nfs-db | queue | archive | delete | unarchive)
     "${cmd[@]}" "$@"
     ;;
   *) "${cmd[@]}" "${embedded_args[@]}" --profile cli "$@" ;;
