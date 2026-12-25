@@ -53,6 +53,7 @@
     "showYolo": true
   },
   "screenReader": true,
+  "includeCoAuthoredBy": false,
   "modelProviderId": "copilot",
   "effortLevel": "xhigh"
 }

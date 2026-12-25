@@ -1,6 +1,6 @@
 {
-  "model": "Gemini 4 Neon (XHigh)",
-  "agentMode": "auto",
+  "$schema": "https://antigravity.google/schemas/v1/settings.json",
+  "model": "Gemini Neon (XHigh)",
   "enableTerminalSandbox": true,
   "toolPermission": "proceed-in-sandbox",
   "allowNonWorkspaceAccess": true,

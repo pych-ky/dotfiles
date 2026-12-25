@@ -244,8 +244,7 @@ update_user_settings() {
 # Claude のユーザー設定へ Playwright MCP の設定を反映
 configure_claude_browser() {
   update_user_settings "$HOME/.claude/settings.json" "Playwright MCP settings" '{}' \
-    "if .env.PLAYWRIGHT_MCP_CDP_ENDPOINT == \"msedge\" then del(.env.PLAYWRIGHT_MCP_CDP_ENDPOINT) else . end
-     | .env += (\$repo[0].env | with_entries(select(.key | startswith(\"PLAYWRIGHT_MCP_\"))))" \
+    ".env += (\$repo[0].env | with_entries(select(.key | startswith(\"PLAYWRIGHT_MCP_\"))))" \
     "$repo_dir/etc/claude-code/settings.json"
 }
 
@@ -256,6 +255,10 @@ configure_agent_settings() {
   local initial='{}' merge="(. * \$repo[0])"
   local inputs=("$source")
   case "$1" in
+  .copilot/settings.json)
+    # 削除したフックイベントが実環境に残らないよう hooks はリポジトリ側で置き換える
+    merge="(. * \$repo[0]) | .hooks = \$repo[0].hooks"
+    ;;
   .codex/keybindings.json)
     initial='[]'
     merge="reduce \$repo[0][] as \$binding (.;

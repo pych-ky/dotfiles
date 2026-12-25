@@ -15,7 +15,7 @@ go                             = "latest"
 golangci-lint                  = "latest"
 node                           = { version = "lts", postinstall = { run = 'if [ "${DOTFILES_BOOTSTRAP:-0}" != 1 ] && [ -x "$HOME/.local/bin/install-node-tools" ]; then "$HOME/.local/bin/install-node-tools" "$MISE_TOOL_INSTALL_PATH"; fi', when = "always" } }
 npm                            = "11"  # node 同梱版を上書き
-"npm:secretlint"               = "14.1.0"
+"npm:secretlint"               = "15.1.0"
 "npm:skills"                   = "latest"
 pnpm                           = "latest"
 python                         = "3.14"
