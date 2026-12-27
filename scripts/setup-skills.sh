@@ -12,4 +12,5 @@ repository_dir="$HOME/ghq/github.com/pych-ky/agent-skills"
 setup_ensure_private_checkout "$repository_dir" 'Agent Skills'
 
 "$repository_dir/setup.sh"
+"$repository_dir/routines/sync.sh"
 python3 "$script_dir/external-skills.py" install yomiyasu pstack orca find-skills
