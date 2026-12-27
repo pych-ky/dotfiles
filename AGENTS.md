@@ -26,3 +26,4 @@
 - 拒否の追加・拡張は本人が指定して依頼した対象に限る。健全化・監査で網羅性を調べず、レビュー・監査等で対象外の拒否漏れを見つけたら修正せず既知の限界として報告する
 - 対象コマンドをシェル・Python の引数に載せず、`subprocess`・`os.system`・`eval` などでも実行しない
 - 不正な hook 入力・内部故障は終了コード `2` で停止。未対応構文・動的処理は通常の権限判定に委ね、確認を省く自動承認（Claude Code の `allow`・Antigravity の `auto_approve`）は返さない
+  - 例外は Antigravity のブラウザ・画面操作の判定（`.gemini/antigravity-cli/action-judge.py`）だけとする。規則か AI が本人の依頼の範囲内と判定した MCP の操作だけに `auto_approve` を返し、それ以外は `force_ask` で本人に確認する

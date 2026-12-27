@@ -7,10 +7,11 @@
   "queuedMessages": "send-immediately",
   "permissions": {
     "allow": [
-      "write_file(*)",
-      "read_url(*)",
       "command(*)",
-      "mcp(*)"
+      "mcp(linear/*)",
+      "mcp(microsoft-docs/*)",
+      "read_url(*)",
+      "write_file(*)"
     ]
   },
   "statusLine": {

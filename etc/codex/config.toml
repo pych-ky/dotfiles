@@ -26,7 +26,7 @@ cli_auth_credentials_store = "file"
 
 # App の「フルアクセス」は never に上書き
 approval_policy     = "on-request"
-approvals_reviewer  = "user"
+approvals_reviewer  = "auto_review"  # MCP サーバーごとには選べないため全体に設定
 default_permissions = "保護付きフルアクセス"
 
 # 旧 sandbox_mode / [sandbox_workspace_write] とは併用しない
@@ -192,7 +192,13 @@ command = "start-cua-driver-mcp"
 [mcp_servers.playwright-extension]
 command                     = "start-playwright-extension-mcp"
 env                         = { PLAYWRIGHT_MCP_OUTPUT_DIR = "/private/tmp/playwright-mcp", PLAYWRIGHT_MCP_OUTPUT_MAX_SIZE = "52428800" }
-default_tools_approval_mode = "approve"
+default_tools_approval_mode = "prompt"  # ログイン済み Edge からの情報の持ち出しを自動審査で止める
+
+
+## 連携アプリ
+
+[apps._default]
+approvals_reviewer = "user"
 
 
 ## ターミナル表示
@@ -218,8 +224,6 @@ enabled-reasoning-efforts = ["low", "medium", "high", "xhigh", "persistent", "ma
 ambient-suggestions-enabled = false
 
 appshotSoundEnabled = false
-
-hotkey-window-projectless-default-enabled = true
 
 followUpQueueMode = "steer"  # 実行中の turn に追加指示
 
