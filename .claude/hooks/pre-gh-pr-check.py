@@ -7,44 +7,47 @@ import importlib.util
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
 GH_POST_ACTIONS = {
-    "pr": frozenset({"create", "edit", "comment", "review"}),
-    "issue": frozenset({"create", "edit", "comment"}),
+    "pr": frozenset({"create", "new", "edit", "comment", "review", "close", "reopen", "merge"}),
+    "issue": frozenset({"create", "new", "edit", "comment", "close", "reopen"}),
 }
 # 宛先のリポジトリによらず検査する Linear への投稿
 ORCA_LINEAR_POST_ACTIONS = frozenset({"create", "save-issue", "attach", "comment add", "comment edit"})
-# 値の全体がコマンド置換か変数の参照で、実行するまで内容が決まらないもの
-DYNAMIC_VALUE_RE = re.compile(r"^\s*(?:\$\(|`|\$\{?[A-Za-z_]\w*\}?\s*$)")
+ORCA_VALUE_OPTS = frozenset({"--environment", "--pairing-code", "--workspace"})
+# 値の全体が変数の参照だけで、実行するまで内容が決まらないもの
+FULL_VAR_RE = re.compile(r"^\s*\$\{?[A-Za-z_]\w*\}?\s*$")
 # 投稿コマンドのオプションと、値の種類（ラベルの末尾にも使う）
 OPTION_KINDS = {
     "-R": "repo", "--repo": "repo",
-    "-t": "--title", "--title": "--title",
+    "-t": "--title", "--title": "--title", "--subject": "--subject",
     "-b": "--body", "--body": "--body", "--description": "--description",
     "-F": "--body-file", "--body-file": "--body-file",
     "<<<": "stdin",
 }
 ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-HEREDOC_OP_RE = re.compile(r"(?<!<)<<(?!<)-?\s*(?:'([^']+)'|\"([^\"]+)\"|([A-Za-z0-9_.-]+))")
+HEREDOC_OP_RE = re.compile(r"(?<!<)<<(?!<)-?\s*(?:'([^']+)'|\"([^\"]+)\"|\\?([A-Za-z0-9_.-]+))")
 PR_URL_RE = re.compile(r"https?://([^/]+/[^/]+/[^/]+)/(?:pull|issues)/\d+")
-MIDWORD_HASH_RE = re.compile(r"(?<=\S)#")
 
 
-def load_engine() -> Any:
-    """リポジトリの git-hooks にある検出エンジンの読み込み"""
-    source = Path(__file__).resolve().parents[2] / "git-hooks/deny_local_context.py"
-    spec = importlib.util.spec_from_file_location("deny_local_context", source)
+def load_module(name: str, source: Path) -> Any:
+    """リポジトリ内の別のフックの読み込み"""
+    spec = importlib.util.spec_from_file_location(name, source)
     module = importlib.util.module_from_spec(spec)
     # dataclass の型解決にモジュールの登録が必要
     sys.modules[spec.name] = module
     sys.dont_write_bytecode = True
     spec.loader.exec_module(module)
     return module
+
+
+def load_engine() -> Any:
+    """リポジトリの git-hooks にある検出エンジンの読み込み"""
+    return load_module("deny_local_context", Path(__file__).resolve().parents[2] / "git-hooks/deny_local_context.py")
 
 
 def extract_heredocs(command: str) -> tuple[str, list[str]]:
@@ -71,28 +74,32 @@ def extract_heredocs(command: str) -> tuple[str, list[str]]:
     return "\n".join(cmd_lines), bodies
 
 
-def split_shell_commands(command_text: str) -> list[list[str]]:
-    """シェル演算子でコマンド単位にトークン列を分割"""
-    # bash と同じく語の途中の # はコメントの開始にしない（PR コメントの URL など）
-    text = MIDWORD_HASH_RE.sub("\0", command_text.replace("\\\n", ""))
-    lex = shlex.shlex(text, posix=True, punctuation_chars=";&|\n")
-    lex.whitespace = " \t\r"
-    lex.whitespace_split = True
-    tokens = [tok.replace("\0", "#") for tok in lex]
-
-    commands: list[list[str]] = []
-    current: list[str] = []
-    for tok in tokens:
-        # 隣り合う演算子と改行（&&\n、\n\n など）は1つのトークンになる
-        if tok and all(ch in ";&|\n" for ch in tok):
-            if current:
-                commands.append(current)
-                current = []
+def split_shell_commands(guard: Any, command_text: str) -> list[list[tuple[str, str]] | str]:
+    """コマンド単位の語（引用を解除した値, シェルが展開する部分）の列と、サブシェルの区切りへ分割"""
+    items: list[list[tuple[str, str]] | str] = []
+    current: list[tuple[str, str]] = []
+    for token in [*guard.tokenize(command_text.replace("\\\n", "")), "\n"]:
+        if isinstance(token, tuple):
+            current.append(token)
+            # 外側の語に含まれるファイル名を先の操作と数えないよう、置換の中のコマンドを先に並べる
+            for body in guard.substitutions(token[1]):
+                items += ["(", *split_shell_commands(guard, body), ")"]
+        elif "<" in token or ">" in token:
+            current.append((token, ""))
         else:
-            current.append(tok)
-    if current:
-        commands.append(current)
-    return commands
+            if current:
+                items.append(current)
+                current = []
+            if token in {"(", ")"}:
+                items.append(token)
+    return items
+
+
+def skip_orca_options(argv: list[str], pos: int) -> int:
+    """orca のサブコマンド前に置かれたオプションを読み飛ばす"""
+    while pos < len(argv) and argv[pos].startswith("-"):
+        pos += 2 if argv[pos] in ORCA_VALUE_OPTS else 1
+    return pos
 
 
 def post_action(argv: list[str]) -> tuple[str, int, bool] | None:
@@ -102,37 +109,47 @@ def post_action(argv: list[str]) -> tuple[str, int, bool] | None:
         # -R は pr・issue の直後にも置ける
         pos = 2
         while pos < len(argv) and argv[pos].startswith("-"):
-            pos += 1 if "=" in argv[pos] else 2
+            pos += 2 if argv[pos] in {"-R", "--repo"} else 1
         if pos < len(argv) and argv[pos] in GH_POST_ACTIONS[argv[1]]:
             return f"gh {argv[1]} {argv[pos]}", 2, False
-    if name == "orca" and argv[1:2] == ["linear"]:
-        for size in (2, 1):
-            if " ".join(argv[2 : 2 + size]) in ORCA_LINEAR_POST_ACTIONS:
-                return "orca linear " + " ".join(argv[2 : 2 + size]), 2 + size, True
+    if name == "orca":
+        pos = skip_orca_options(argv, 1)
+        if pos < len(argv) and argv[pos] == "linear":
+            sub_pos = skip_orca_options(argv, pos + 1)
+            for size in (2, 1):
+                if " ".join(argv[sub_pos : sub_pos + size]) in ORCA_LINEAR_POST_ACTIONS:
+                    return "orca linear " + " ".join(argv[sub_pos : sub_pos + size]), pos + 1, True
     return None
 
 
-def post_options(argv: list[str], start: int) -> list[tuple[str, str]]:
-    """投稿コマンドの引数から (種類, 値) を順に抽出（種類は OPTION_KINDS の値と url）"""
-    items: list[tuple[str, str]] = []
+def post_options(argv: list[str], start: int, action: str) -> list[tuple[str, str, int]]:
+    """投稿コマンドの引数から (種類, 値, 値の位置) を順に抽出（種類は OPTION_KINDS の値と --comment・url）"""
+    kinds = OPTION_KINDS
+    # -c は close・reopen では本文、pr review では値のないフラグ
+    if action.endswith((" close", " reopen")):
+        kinds = kinds | {"-c": "--comment", "--comment": "--comment"}
+    items: list[tuple[str, str, int]] = []
     idx = start
     while idx < len(argv):
         arg = argv[idx]
         val: str | None = None
         opt = arg
+        val_idx = idx
         if arg.startswith("--") and "=" in arg:
             opt, val = arg.split("=", 1)
-        elif len(arg) > 2 and arg[:2] in {"-R", "-t", "-b", "-F"} and arg[2] == "=":
-            opt, val = arg[:2], arg[3:]
+        elif len(arg) > 2 and arg[:2] in kinds:
+            opt = arg[:2]
+            val = arg[3:] if arg[2] == "=" else arg[2:]
 
-        if kind := OPTION_KINDS.get(opt):
+        if kind := kinds.get(opt):
             if val is None and idx + 1 < len(argv):
                 idx += 1
                 val = argv[idx]
+                val_idx = idx
             if val:
-                items.append((kind, val))
+                items.append((kind, val, val_idx))
         elif match := PR_URL_RE.match(arg):
-            items.append(("url", match.group(1)))
+            items.append(("url", match.group(1), idx))
         idx += 1
     return items
 
@@ -143,19 +160,32 @@ def parse_gh_pr_invocations(
 ) -> list[tuple[Path, str, list[tuple[str, str]], list[tuple[str, Path, bool]], bool]]:
     """コマンド列から (cwd, repo_spec, [(label, text), ...], [(label, 本文ファイル, 実行前に読めないか), ...], 宛先によらず検査するか) を抽出"""
     cmd_text, heredoc_bodies = extract_heredocs(command)
-    try:
-        cmd_list = split_shell_commands(cmd_text)
-    except ValueError:
-        return []
+    guard = load_module("pre_bash_guard", Path(__file__).resolve().with_name("pre-bash-guard.py"))
 
     cwd = initial_cwd
+    cwd_stack: list[Path] = []
+    seen_words: list[str] = []
     invocations: list[tuple[Path, str, list[tuple[str, str]], list[tuple[str, Path, bool]], bool]] = []
 
-    for cmd_idx, tokens in enumerate(cmd_list):
+    for tokens in split_shell_commands(guard, cmd_text):
+        if tokens == "(":
+            cwd_stack.append(cwd)
+            continue
+        if tokens == ")":
+            if cwd_stack:
+                cwd = cwd_stack.pop()
+            continue
+
         pos = 0
-        while pos < len(tokens) and (ASSIGNMENT_RE.match(tokens[pos]) or tokens[pos] in {"env", "command"}):
+        while pos < len(tokens) and (
+            ASSIGNMENT_RE.match(tokens[pos][0])
+            or tokens[pos][0] in guard.KEYWORDS | {"command", "env", "nohup", "time"}
+        ):
             pos += 1
-        argv = tokens[pos:]
+        cmd_tokens = tokens[pos:]
+        argv = [value for value, _ in cmd_tokens]
+        earlier_words = list(seen_words)
+        seen_words.extend(value for value, _ in tokens)
         if not argv:
             continue
 
@@ -179,28 +209,32 @@ def parse_gh_pr_invocations(
         files: list[tuple[str, Path, bool]] = []
         used_heredoc = False
         stdin_text = False
-        for kind, val in post_options(argv, idx):
+        for kind, val, val_idx in post_options(argv, idx, action):
             label = f"{action} {kind}"
+            live = cmd_tokens[val_idx][1]
+            is_dynamic = bool(guard.substitutions(live) or (FULL_VAR_RE.match(val) and live.endswith(val)))
             if kind == "repo":
                 repo_spec = val
             elif kind == "url":
                 url_repo = val
             elif kind == "stdin":
-                texts.append((label, val))
                 stdin_text = True
+                if is_dynamic:
+                    files.append((label, cwd, True))
+                else:
+                    texts.append((label, val))
             elif kind == "--body-file" and val == "-":
                 used_heredoc = True
             elif kind == "--body-file":
                 # 前のコマンドかヒアドキュメントの本文がパスに触れていれば、実行時には内容が変わり得る
                 pattern = rf"(?<![\w.-]){re.escape(Path(val).name)}(?![\w.-])"
-                earlier = heredoc_bodies + [tok for prev in cmd_list[:cmd_idx] for tok in prev]
+                earlier = heredoc_bodies + earlier_words
                 touched = any(re.search(pattern, text) for text in earlier)
                 files.append((f"{label}:{val}", cwd / Path(val).expanduser(), touched))
             elif kind != "--title" and "<<" in val and heredoc_bodies:
                 texts.append((label, val))
                 used_heredoc = True
-            # 一重引用符で始まる値は展開されない
-            elif DYNAMIC_VALUE_RE.match(val) and "'" + val.split("'")[0] not in cmd_text:
+            elif is_dynamic:
                 files.append((label, cwd, True))
             else:
                 texts.append((label, val))
@@ -273,6 +307,7 @@ def check_invocations(
                 return (
                     f"local-context-guard: {label} の内容を実行前に検査できません。"
                     "本文はファイルに先に用意して実際のパスを指定し、タイトルは文字列をそのまま指定して、別に実行してください。"
+                    "close・reopen のコメントは、先に gh pr comment・gh issue comment の --body-file で投稿してください。"
                 )
             texts.append((label, content))
         for label, content in texts:
@@ -306,7 +341,7 @@ def run_wrapped(real: str, args: list[str]) -> int:
         repos = {"repo": "", "url": ""}
         texts: list[tuple[str, str]] = []
         files: list[tuple[str, Path, bool]] = []
-        for kind, val in post_options(argv, start):
+        for kind, val, _ in post_options(argv, start, action):
             label = f"{action} {kind}"
             if kind in repos:
                 repos[kind] = val

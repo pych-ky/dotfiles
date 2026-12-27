@@ -21,6 +21,7 @@ AI_COAUTHOR_RE = re.compile(
 REMOTE_RE = re.compile(
     r"(?:[A-Za-z][A-Za-z0-9+.-]*://(?:[^@/\s]+@)?[^/:\s]+(?::\d+)?/|(?:[^@/\s]+@)?[^/:\s]+:)(?P<owner>[^/\s]+)/[^\s]+"
 )
+URL_CREDENTIAL_RE = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*://)[^/\s]+@")
 SCISSORS_RE = re.compile(r"^#\s*-+\s*>8\s*-+\s*$")
 
 
@@ -103,8 +104,10 @@ def check_pre_push(url: str, refs: str) -> list[str]:
         branch = parts[2].removeprefix("refs/heads/")
         if owner != OWNER:
             if branch in DEFAULT_BRANCHES:
+                # URL に含まれるトークンなどを表示しない
+                shown_url = URL_CREDENTIAL_RE.sub(r"\1", url)
                 errors.append(
-                    f"ほかの持ち主のリポジトリの {branch} へは直接 push できません: {url}\n"
+                    f"ほかの持ち主のリポジトリの {branch} へは直接 push できません: {shown_url}\n"
                     "  作業ブランチを push して PR を作成してください。"
                 )
         elif (

@@ -1,13 +1,27 @@
 #!/usr/bin/env bash
-# gh pr・gh issue の投稿を、送る前に検査してから gh の実体に渡すラッパー
+# リポジトリの削除を止め、gh pr・gh issue の投稿を検査してから gh の実体に渡すラッパー
 
 real=/opt/homebrew/bin/gh
+
+# リポジトリの削除は止める（トークンの権限では、設定の変更と削除を分けられない）
+delete_api='^api .*(-X|--method)[ =]?[Dd][Ee][Ll][Ee][Tt][Ee] '
+repository_path=' (https://api\.github\.com)?/?repos/[^/ ]+/[^/ ]+/? '
+if [[ "${1:-} ${2:-}" == "repo delete" || ("$* " =~ $delete_api && " $* " =~ $repository_path) ]]; then
+  echo "gh: リポジトリの削除は止めています。必要なときは GitHub の画面で行ってください。" >&2
+  exit 1
+fi
+
+# トークンの指定がなければ、持ち主ごとのトークンを選ぶコマンドに任せる（選び終えるとこのラッパーへ戻る）
+selector="$HOME/.local/bin/gh-with-token"
+if [[ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}${GH_TOKEN_SELECTED:-}" && -x "$selector" ]]; then
+  exec "$selector" "$real" "$@"
+fi
 
 case "${1:-}" in
 pr | issue)
   for arg in "${@:2}"; do
     case "$arg" in
-    create | edit | comment | review)
+    create | new | edit | comment | review | close | reopen | merge)
       # 作業場所の mise 設定に依存せず Python を選択
       python="$(mise -C "$HOME" which python3 2>/dev/null)" || python=python3
       exec "$python" -I "$HOME/.claude/hooks/pre-gh-pr-check.py" --wrap "$real" "$@"
