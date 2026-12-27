@@ -230,6 +230,54 @@
                     ]
                   }
                 ]
+              },
+              {
+                "type": "basic",
+                "from": {
+                  "key_code": "up_arrow",
+                  "modifiers": {
+                    "mandatory": ["fn", "command"],
+                    "optional": ["caps_lock"]
+                  }
+                },
+                "to": [
+                  {
+                    "key_code": "page_up",
+                    "modifiers": ["control"]
+                  }
+                ],
+                "conditions": [
+                  {
+                    "type": "frontmost_application_if",
+                    "bundle_identifiers": [
+                      "^com\\.(github\\.wez\\.wezterm|mitchellh\\.ghostty|stablyai\\.orca)$"
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "basic",
+                "from": {
+                  "key_code": "down_arrow",
+                  "modifiers": {
+                    "mandatory": ["fn", "command"],
+                    "optional": ["caps_lock"]
+                  }
+                },
+                "to": [
+                  {
+                    "key_code": "page_down",
+                    "modifiers": ["control"]
+                  }
+                ],
+                "conditions": [
+                  {
+                    "type": "frontmost_application_if",
+                    "bundle_identifiers": [
+                      "^com\\.(github\\.wez\\.wezterm|mitchellh\\.ghostty|stablyai\\.orca)$"
+                    ]
+                  }
+                ]
               }
             ]
           },
@@ -375,6 +423,152 @@
                     "bundle_identifiers": ["^com\\.stablyai\\.orca$"]
                   }
                 ]
+              },
+              {
+                "type": "basic",
+                "from": {
+                  "key_code": "left_arrow",
+                  "modifiers": {
+                    "mandatory": ["fn"],
+                    "optional": ["caps_lock"]
+                  }
+                },
+                "to": [
+                  { "key_code": "home", "modifiers": ["control"] },
+                  { "key_code": "up_arrow", "modifiers": ["command"] }
+                ],
+                "conditions": [
+                  {
+                    "type": "frontmost_application_if",
+                    "bundle_identifiers": ["^com\\.stablyai\\.orca$"]
+                  }
+                ]
+              },
+              {
+                "type": "basic",
+                "from": {
+                  "key_code": "right_arrow",
+                  "modifiers": {
+                    "mandatory": ["fn"],
+                    "optional": ["caps_lock"]
+                  }
+                },
+                "to": [
+                  { "key_code": "end", "modifiers": ["control"] },
+                  { "key_code": "down_arrow", "modifiers": ["command"] }
+                ],
+                "conditions": [
+                  {
+                    "type": "frontmost_application_if",
+                    "bundle_identifiers": ["^com\\.stablyai\\.orca$"]
+                  }
+                ]
+              },
+              {
+                "type": "basic",
+                "from": {
+                  "key_code": "left_arrow",
+                  "modifiers": {
+                    "mandatory": ["fn", "command"],
+                    "optional": ["caps_lock"]
+                  }
+                },
+                "to": [
+                  { "key_code": "home", "modifiers": ["control"] },
+                  { "key_code": "up_arrow", "modifiers": ["command"] }
+                ],
+                "conditions": [
+                  {
+                    "type": "frontmost_application_if",
+                    "bundle_identifiers": ["^com\\.stablyai\\.orca$"]
+                  }
+                ]
+              },
+              {
+                "type": "basic",
+                "from": {
+                  "key_code": "right_arrow",
+                  "modifiers": {
+                    "mandatory": ["fn", "command"],
+                    "optional": ["caps_lock"]
+                  }
+                },
+                "to": [
+                  { "key_code": "end", "modifiers": ["control"] },
+                  { "key_code": "down_arrow", "modifiers": ["command"] }
+                ],
+                "conditions": [
+                  {
+                    "type": "frontmost_application_if",
+                    "bundle_identifiers": ["^com\\.stablyai\\.orca$"]
+                  }
+                ]
+              },
+              {
+                "type": "basic",
+                "from": {
+                  "key_code": "left_arrow",
+                  "modifiers": {
+                    "mandatory": ["fn", "command", "shift"],
+                    "optional": ["caps_lock"]
+                  }
+                },
+                "to": [
+                  {
+                    "key_code": "up_arrow",
+                    "modifiers": ["command", "shift"]
+                  }
+                ],
+                "conditions": [
+                  {
+                    "type": "frontmost_application_if",
+                    "bundle_identifiers": ["^com\\.stablyai\\.orca$"]
+                  }
+                ]
+              },
+              {
+                "type": "basic",
+                "from": {
+                  "key_code": "right_arrow",
+                  "modifiers": {
+                    "mandatory": ["fn", "command", "shift"],
+                    "optional": ["caps_lock"]
+                  }
+                },
+                "to": [
+                  {
+                    "key_code": "down_arrow",
+                    "modifiers": ["command", "shift"]
+                  }
+                ],
+                "conditions": [
+                  {
+                    "type": "frontmost_application_if",
+                    "bundle_identifiers": ["^com\\.stablyai\\.orca$"]
+                  }
+                ]
+              },
+              {
+                "type": "basic",
+                "from": {
+                  "key_code": "delete_or_backspace",
+                  "modifiers": {
+                    "mandatory": ["fn", "command"],
+                    "optional": ["caps_lock"]
+                  }
+                },
+                "to": [
+                  {
+                    "key_code": "delete_forward",
+                    "modifiers": ["option"]
+                  }
+                ],
+                "conditions": [
+                  {
+                    "type": "frontmost_application_if",
+                    "bundle_identifiers": ["^com\\.stablyai\\.orca$"]
+                  }
+                ]
               }
             ]
           },
@@ -388,6 +582,20 @@
                   "modifiers": { "optional": ["any"] }
                 },
                 "to": [{ "key_code": "left_control" }]
+              }
+            ]
+          },
+          {
+            "description": "Right Shift alone -> F13",
+            "manipulators": [
+              {
+                "type": "basic",
+                "from": {
+                  "key_code": "right_shift",
+                  "modifiers": { "optional": ["caps_lock"] }
+                },
+                "to": [{ "key_code": "right_shift" }],
+                "to_if_alone": [{ "key_code": "f13" }]
               }
             ]
           },
@@ -529,7 +737,7 @@
             ]
           },
           {
-            "description": "Print Screen -> Screenshot Selection",
+            "description": "Print Screen / F12 -> Screenshot Selection",
             "manipulators": [
               {
                 "type": "basic",
@@ -538,6 +746,20 @@
                   "modifiers": { "optional": ["caps_lock"] }
                 },
                 "to": [{ "key_code": "4", "modifiers": ["command", "shift"] }]
+              },
+              {
+                "type": "basic",
+                "from": {
+                  "key_code": "f12",
+                  "modifiers": { "optional": ["caps_lock"] }
+                },
+                "to": [{ "key_code": "4", "modifiers": ["command", "shift"] }],
+                "conditions": [
+                  {
+                    "type": "device_unless",
+                    "identifiers": [{ "vendor_id": 13364, "product_id": 640 }]
+                  }
+                ]
               }
             ]
           }
