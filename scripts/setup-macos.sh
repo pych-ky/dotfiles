@@ -89,19 +89,16 @@ defaults write com.apple.dock show-recents -bool false
 defaults write com.apple.dock tilesize -int 74
 
 # Rectangle と操作が重複しないようにする
-defaults write com.apple.WindowManager EnableTilingByEdgeDrag -bool false
-defaults write com.apple.WindowManager EnableTopTilingByEdgeDrag -bool false
-defaults write com.apple.WindowManager EnableTilingOptionAccelerator -bool false
 defaults write com.apple.WindowManager EnableTiledWindowMargins -bool false
+defaults write com.apple.WindowManager EnableTilingByEdgeDrag -bool false
+defaults write com.apple.WindowManager EnableTilingOptionAccelerator -bool false
+defaults write com.apple.WindowManager EnableTopTilingByEdgeDrag -bool false
 
 ## Finder
 
-defaults write com.apple.finder AppleShowAllFiles -bool true
-
 defaults write NSGlobalDomain AppleShowAllExtensions -bool true
-
+defaults write com.apple.finder AppleShowAllFiles -bool true
 defaults write com.apple.finder ShowPathbar -bool true
-
 # Nlsv はリスト表示
 defaults write com.apple.finder FXPreferredViewStyle -string Nlsv
 

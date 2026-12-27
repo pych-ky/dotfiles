@@ -46,8 +46,7 @@ def links(name):
         roots.append(HOME / ".gemini/antigravity-cli/skills")
     if name == "cua-driver":
         roots.append(AGENTS)
-        for parent in (".gemini/config", ".hermes", ".gemini/antigravity", ".gemini",
-                       ".openclaw", ".config/opencode", ".prime/agent"):
+        for parent in (".gemini/config", ".hermes"):
             path = HOME / parent / "skills"
             if path.is_dir():
                 roots.append(path)
@@ -71,7 +70,7 @@ def files(root):
         result[path.relative_to(root).as_posix()] = (
             hashlib.sha256(path.read_bytes()).hexdigest(), bool(path.stat().st_mode & 0o111)
         )
-    if root.name.removeprefix("new-") != "orca-guides" and "SKILL.md" not in result:
+    if root.name != "orca-guides" and "SKILL.md" not in result:
         raise ValueError(f"missing SKILL.md: {root}")
     return result
 
@@ -168,6 +167,8 @@ def orca(names, dest):
                            "Read the named section under Bundled references below.", guide, flags=re.M)
             guide = re.sub(r"`ORCA skills get (orca-cli|orchestration) --reference ([^`]+)`",
                            r"`\1.md` (section \2)", guide)
+            guide = re.sub(r"`ORCA skills get (orca-cli|orchestration) --references`",
+                           r"`\1.md` (Bundled references)", guide)
             guide = guide.replace("`ORCA skills get orchestration`", "`orchestration.md`")
             if not guide.strip() or "ORCA skills get " in guide:
                 raise ValueError(f"unexpected Orca guide: {name}")
@@ -203,61 +204,29 @@ def snapshot(path, names, ref):
     return {"revision": ref, "skills": {name: digest(files(path / name)) for name in names}}
 
 
-# Save the updated revision and content pins.
-def write_lock(lock):
-    with tempfile.NamedTemporaryFile(dir=LOCK.parent, mode="w", delete=False) as output:
-        json.dump(lock, output, indent=2)
-        output.write("\n")
-    os.replace(output.name, LOCK)
-
-
-# Install verified files and recover the previous copies on failure.
+# Install verified files and links, keeping the replaced copies outside the discovery paths.
 def deploy(lock, group, src, new, missing, missing_links):
     old = lock[group]
-    changed = [name for name, value in new["skills"].items()
-               if name in missing or old["skills"][name] != value]
-    # Keep backups outside the discovery paths until all links and files verify.
-    state = HOME / ".local/state/external-skills"
-    state.mkdir(parents=True, exist_ok=True)
-    backup = Path(tempfile.mkdtemp(dir=state, prefix=group + "-"))
-    created, moved = [], []
-    try:
-        for name in changed:
-            location(name).parent.mkdir(parents=True, exist_ok=True)
-            stage = backup / ("new-" + name)
-            shutil.copytree(src / name, stage, symlinks=True)
-            if digest(files(stage)) != new["skills"][name]:
-                raise ValueError(f"candidate changed: {name}")
-        if verify(old, install=True) != (missing, missing_links) or json.loads(LOCK.read_text()) != lock:
-            raise ValueError("installation or lock changed during update")
-        for name in changed:
-            target = location(name)
-            if name not in missing:
-                target.rename(backup / name)
-            moved.append(name)
-            (backup / ("new-" + name)).rename(target)
-        for link, root in missing_links.items():
-            link.parent.mkdir(parents=True, exist_ok=True)
-            link.symlink_to(root)
-            created.append(link)
-        verify(new)
-        if new != old:
-            write_lock({**lock, group: new})
-    except BaseException:
-        for link in reversed(created):
-            link.unlink()
-        for name in reversed(moved):
-            target = location(name)
-            if target.exists():
-                target.rename(backup / ("new-" + name))
-            if (backup / name).exists():
-                (backup / name).rename(target)
-        raise
-    finally:
-        if not any((backup / name).exists() for name in changed):
-            shutil.rmtree(backup)
-    if backup.exists():
-        print("previous files:", backup)
+    backup = None
+    for name, value in new["skills"].items():
+        target = location(name)
+        if name not in missing:
+            if old["skills"][name] == value:
+                continue
+            if backup is None:
+                state = HOME / ".local/state/external-skills"
+                state.mkdir(parents=True, exist_ok=True)
+                backup = Path(tempfile.mkdtemp(dir=state, prefix=group + "-"))
+                print("previous files:", backup)
+            target.rename(backup / name)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(src / name, target)
+    for link, root in missing_links.items():
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(root)
+    verify(new)
+    if new != old:
+        LOCK.write_text(json.dumps({**lock, group: new}, indent=2) + "\n")
 
 
 # Apply the requested operation to one skill group.

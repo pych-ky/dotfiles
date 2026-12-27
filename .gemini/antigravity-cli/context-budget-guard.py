@@ -48,63 +48,26 @@ def latest_input_tokens(transcript_path):
     return 0, 0
 
 
-def load_highest_bucket(state_path, conversation_id):
-    """会話ごとの通知済み最大しきい値を読み込む"""
-    try:
-        data = json.loads(state_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return 0
-    return data["highestBucket"] if data["conversationId"] == conversation_id else 0
-
-
-def save_highest_bucket(state_path, conversation_id, bucket):
-    """通知済みしきい値を一時ファイル経由で安全に保存"""
-    try:
-        state_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path = state_path.with_suffix(".tmp")
-        # scratch はエージェントも書き込めるため、置かれたリンクの先を上書きしない
-        fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump({"conversationId": conversation_id, "highestBucket": bucket}, handle)
-        os.replace(tmp_path, state_path)
-        return True
-    except OSError:
-        return False
-
-
 def evaluate(payload):
     """PreInvocation 入力から、しきい値到達時の1回限りのシステム通知を生成"""
-    transcript = payload.get("transcriptPath")
-    artifact_dir = payload.get("artifactDirectoryPath")
-    conversation_id = payload.get("conversationId")
-    if not (transcript and artifact_dir and conversation_id):
-        return {}
-
-    cached_tokens, total_input = latest_input_tokens(Path(transcript))
-    state_path = Path(artifact_dir) / "scratch" / ".context-budget-state.json"
-    highest = load_highest_bucket(state_path, conversation_id)
+    cached_tokens, total_input = latest_input_tokens(Path(payload["transcriptPath"]))
+    # 成果物の置き場は会話ごとに分かれる
+    state_path = Path(payload["artifactDirectoryPath"]) / "scratch" / ".context-budget-state.json"
+    highest = json.loads(state_path.read_text(encoding="utf-8"))["highestBucket"] if state_path.exists() else 0
 
     # キャッシュミス単体で cache_read_tokens が下がっただけではリセットしない
     if total_input < RESET_THRESHOLD:
-        if highest > 0:
-            save_highest_bucket(state_path, conversation_id, 0)
-        return {}
-
-    if cached_tokens >= LIMIT_THRESHOLD:
-        bucket = LIMIT_THRESHOLD
-    elif cached_tokens >= WARN_THRESHOLD:
-        bucket = WARN_THRESHOLD
+        bucket = 0
     else:
-        return {}
-
-    if bucket <= highest:
+        bucket = max([highest, *(limit for limit in MESSAGES if cached_tokens >= limit)])
+    if bucket == highest:
         return {}
     # 状態保存に失敗した場合は毎回の重複注入を防ぐため通知しない
-    if not save_highest_bucket(state_path, conversation_id, bucket):
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state_path.write_text(json.dumps({"highestBucket": bucket}), encoding="utf-8")
+    if not bucket:
         return {}
-
-    message = MESSAGES[bucket].format(tokens=cached_tokens)
-    return {"injectSteps": [{"systemMessage": {"systemMessage": message}}]}
+    return {"injectSteps": [{"systemMessage": {"systemMessage": MESSAGES[bucket].format(tokens=cached_tokens)}}]}
 
 
 def main():

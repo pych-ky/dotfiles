@@ -74,7 +74,7 @@ install_file() {
   local mode="$1"
   local source="$2"
   local target="$HOME/$3"
-  local backup timestamp
+  local backup
 
   if [[ "$source" != /* ]]; then
     source="$repo_dir/$source"
@@ -94,15 +94,8 @@ install_file() {
     run rm "$target" || return
   elif [[ -e "$target" && ! -L "$target" ]]; then
     if [[ -z "$backup_dir" ]]; then
-      timestamp="$backup_root/$(date +%Y%m%d%H%M%S)" || return
-      if ((dry_run)); then
-        backup_dir="$timestamp"
-        [[ ! -e "$timestamp" && ! -L "$timestamp" ]] || backup_dir+=.XXXXXX
-      elif mkdir -m 700 "$timestamp" 2>/dev/null; then
-        backup_dir="$timestamp"
-      else
-        backup_dir="$(mktemp -d "$timestamp.XXXXXX")" || return
-      fi
+      backup_dir="$backup_root/$(date +%Y%m%d%H%M%S)"
+      run mkdir -m 700 "$backup_dir" || return
     fi
     backup="$backup_dir/${target#"$HOME"/}"
     run mkdir -p "${backup%/*}" || return
@@ -159,14 +152,7 @@ link_codex_system_config() {
 # Codex はモデルの保存時にプロファイル単体で Cua Driver の起動方法を検証する
 install_orca_codex_profile() {
   local home="$1" profile status=0
-  if ((dry_run)); then
-    profile="$(mktemp 2>/dev/null)" || {
-      printf 'info: cannot compare Orca profile without a temporary file: %s\n' "$HOME/$home/orca.config.toml"
-      return 0
-    }
-  else
-    profile="$(mktemp)" || return
-  fi
+  profile="$(mktemp)" || return
   python3.14 - "$repo_dir" "$HOME/$home" >"$profile" <<'PYTHON' || status=$?
 import json
 from pathlib import Path
@@ -223,9 +209,7 @@ update_user_settings() {
   shift 4
 
   matches="$(setup_filter_settings "$target" "$initial" ". == ($merge)" "$@")" || return
-  if [[ "$matches" == true && (! -L "$target" || "$target" == "$HOME/.claude/settings.json") ]]; then
-    return 0
-  fi
+  [[ "$matches" != true ]] || return 0
   if ((dry_run)); then
     printf 'info: would configure %s: %s\n' "$label" "$target"
     return 0
@@ -255,16 +239,16 @@ configure_agent_settings() {
   local initial='{}' merge="(. * \$repo[0])"
   local inputs=("$source")
   case "$1" in
-  .copilot/settings.json)
-    # 削除したフックイベントが実環境に残らないよう hooks はリポジトリ側で置き換える
-    merge="(. * \$repo[0]) | .hooks = \$repo[0].hooks"
-    ;;
   .codex/keybindings.json)
     initial='[]'
     merge="reduce \$repo[0][] as \$binding (.;
       if any(.[]; .key == \$binding.key and .command != \$binding.command)
       then error(\"conflicting shortcut: \(\$binding.key)\")
       else map(select(.command != \$binding.command)) + [\$binding] end)"
+    ;;
+  .copilot/settings.json)
+    # 削除したフックイベントが実環境に残らないよう hooks はリポジトリ側で置き換える
+    merge="(. * \$repo[0]) | .hooks = \$repo[0].hooks"
     ;;
   .gemini/antigravity-cli/settings.json)
     # サンドボックスでは絶対パスを使い、端末側の拒否ルールも残す
@@ -285,7 +269,7 @@ configure_agent_settings() {
     ;;
   esac
 
-  update_user_settings "$user_settings" "$label" "$initial" "$merge" "${inputs[@]}"
+  update_user_settings "$user_settings" "$label" "$initial" "$merge" "${inputs[@]}" || failed_items+=("$label")
 }
 
 # Antigravity の追加分は生成時に照合したファイルだけを更新・削除する
@@ -302,36 +286,13 @@ install_antigravity_rules() {
 
 # Antigravity は24,000バイトを超えるルールファイルの末尾を切り捨てるため、結合した規約を必要な数に分ける
 install_agent_instructions() {
-  local split_dir target status=0
+  local split_dir status=0
   local agents="$HOME/.config/agents"
   local sources=("$repo_dir/.config/agents/AGENTS.md")
-  if [[ "$agents" -ef "$repo_dir/.config/agents" || "$HOME/.gemini" -ef "$repo_dir/.gemini" ]]; then
-    printf 'error: cannot generate agent instructions in the repository\n' >&2
-    return 1
-  fi
-  for target in "$agents/AGENTS.md" "$HOME/.gemini/AGENTS.md" "$HOME/.gemini/GEMINI.md"; do
-    if [[ -e "$target" && ! -f "$target" ]]; then
-      printf 'error: expected an instruction file: %s\n' "$target" >&2
-      return 1
-    fi
-  done
+  # リンク切れのときは追記を落とさず、awk の読み取りエラーで止める
   local extra="$agents/AGENTS.local.md"
-  if [[ -e "$extra" || -L "$extra" ]]; then
-    if [[ ! -f "$extra" ]]; then
-      printf 'error: expected an instruction file: %s\n' "$extra" >&2
-      return 1
-    fi
-    sources+=("$extra")
-  fi
-  if ((dry_run)); then
-    # 読み取り専用の環境でも dry-run を終えられるよう、比べずに配置先だけを表示
-    split_dir="$(mktemp -d 2>/dev/null)" || {
-      printf 'info: cannot compare agent instructions without a temporary directory: %s, %s, %s\n' "$agents/AGENTS.md" "$HOME/.gemini/AGENTS.md" "$HOME/.gemini/GEMINI.md"
-      return 0
-    }
-  else
-    split_dir="$(mktemp -d)" || return
-  fi
+  [[ ! -e "$extra" && ! -L "$extra" ]] || sources+=("$extra")
+  split_dir="$(mktemp -d)" || return
   # 追記の表題を共通規約の節にする
   LC_ALL=C awk '
     FNR == 1 && NR > 1 { print ""; sub(/^# /, "## ") }
@@ -375,11 +336,7 @@ install_claude_managed_config() {
     if [[ -L "$target" ]] ||
       ! target_hash="$(shasum -a 256 "$target" 2>/dev/null | awk '{print $1}')" ||
       [[ "$target_hash" != "$(cat "$hash_record" 2>/dev/null)" ]]; then
-      if [[ ${DOTFILES_BOOTSTRAP:-0} == 1 ]] && ((dry_run == 0)); then
-        printf 'skipped: Claude managed settings (unmanaged or locally modified)\n'
-      else
-        printf 'skipped: Claude managed settings were not installed by dotfiles or have changed: %s\n' "$target"
-      fi
+      printf 'skipped: Claude managed settings (unmanaged or locally modified): %s\n' "$target"
       return 0
     fi
     [[ "$source_hash" != "$target_hash" ]] || return 0
@@ -463,14 +420,11 @@ main() {
   local files=(
     ## シェル
 
-    ".aws/load-active-profile.sh"
     ".bash_profile"
     ".bashrc"
-    ".shell/functions/aws.sh"
     ".shell/functions/claude.sh"
     ".shell/functions/codex.sh"
     ".shell/functions/ghq.sh"
-    ".shell/functions/git-worktree.sh"
     ".zprofile"
     ".zshenv"
     ".zshrc"
@@ -530,11 +484,11 @@ main() {
 
   configure_claude_browser || failed_items+=("Claude browser settings")
   install_claude_managed_config || failed_items+=("Claude managed settings")
-  configure_agent_settings ".codex/keybindings.json" "Codex shortcuts" || failed_items+=("Codex shortcuts")
-  configure_agent_settings ".copilot/settings.json" "Copilot settings" || failed_items+=("Copilot settings")
-  configure_agent_settings ".gemini/antigravity-cli/settings.json" "Antigravity settings" || failed_items+=("Antigravity settings")
-  configure_agent_settings ".gemini/config/hooks.json" "Antigravity hooks" || failed_items+=("Antigravity hooks")
-  configure_agent_settings ".gemini/config/mcp_config.json" "Antigravity MCP" || failed_items+=("Antigravity MCP")
+  configure_agent_settings ".codex/keybindings.json" "Codex shortcuts"
+  configure_agent_settings ".copilot/settings.json" "Copilot settings"
+  configure_agent_settings ".gemini/antigravity-cli/settings.json" "Antigravity settings"
+  configure_agent_settings ".gemini/config/hooks.json" "Antigravity hooks"
+  configure_agent_settings ".gemini/config/mcp_config.json" "Antigravity MCP"
 
   # アプリがリンク先の変更を検知しないためコピー
   local computer_use_approvals="Library/Group Containers/2DC432GLL2.com.openai.sky.CUAService/Library/Application Support/Software/ComputerUseAppApprovals.json"

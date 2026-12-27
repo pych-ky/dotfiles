@@ -24,7 +24,6 @@ brew "gnu-sed"
 brew "jq"
 brew "pandoc"
 brew "ripgrep"
-brew "tree"
 brew "yq"
 
 ### 証明書 / 既定アプリ
@@ -36,7 +35,6 @@ brew "duti"
 
 brew "gh"
 brew "ghq"
-brew "gibo"
 brew "git"
 brew "git-lfs"
 brew "gitleaks"
@@ -62,18 +60,10 @@ brew "hyper-mcp-rs/tap/hyper-mcp-remote"
 brew "playwright-mcp"
 cask "docker/tap/sbx", trusted: true
 
-### クラウド / IaC / ポリシー / Kubernetes
+### クラウド
 
 cask "gcloud-cli"
-brew "helm"
-brew "opa"
-brew "openshift-cli"
 cask "session-manager-plugin"
-brew "trivy"
-
-### DB
-
-brew "libpq"
 
 ## GUI アプリ
 
@@ -119,10 +109,9 @@ cask "raycast"
 cask "notunes"
 cask "stats"
 
-### 画面収録 / アンインストール
+### アンインストール
 
 cask "appcleaner"
-cask "licecap"
 
 ### セキュリティ / パスワード管理
 

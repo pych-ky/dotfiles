@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-import importlib.util
+import importlib
 import json
 import re
 import sys
@@ -16,15 +16,10 @@ JAPANESE_RE = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
 # 宛先のリポジトリを owner/repo の形で受け取る入力の名前
 REPO_KEYS = frozenset({"repo_full_name", "repository_full_name"})
 
-
-def load_gh_check() -> Any:
-    """エンジンの読み込みと判定の出力を共用する、gh の投稿検査の読み込み"""
-    source = Path(__file__).resolve().with_name("pre-gh-pr-check.py")
-    spec = importlib.util.spec_from_file_location("pre_gh_pr_check", source)
-    module = importlib.util.module_from_spec(spec)
-    sys.dont_write_bytecode = True
-    spec.loader.exec_module(module)
-    return module
+sys.dont_write_bytecode = True
+sys.path.append(str(Path(__file__).resolve().parent))
+# エンジンの読み込みと判定の出力を共用する
+gh_check = importlib.import_module("pre-gh-pr-check")
 
 
 def collect_texts(value: Any) -> list[str]:
@@ -56,9 +51,10 @@ def extract_call(payload: dict[str, Any], *, antigravity: bool) -> tuple[str, An
     return name, args
 
 
-def find_violation(payload: dict[str, Any], engine: Any, *, antigravity: bool) -> str | None:
+def find_violation(payload: dict[str, Any], *, antigravity: bool) -> str | None:
     """使えるツールの一覧にない MCP ツールか、検査対象の MCP ツールの入力に含めない記述があれば拒否理由を返す"""
     tool, tool_input = extract_call(payload, antigravity=antigravity)
+    engine = gh_check.load_engine()
     config = engine.load_rules()
     if config is None:
         return None
@@ -80,31 +76,12 @@ def find_violation(payload: dict[str, Any], engine: Any, *, antigravity: bool) -
     if script:
         # ブラウザ・画面を操作するツールは、入力に検査対象の宛先が書かれているときだけ、日本語を含む行を検査する
         raw = json.dumps(tool_input, ensure_ascii=False)
-        if not (config.script_destination and config.script_destination.search(raw)):
+        if not config.script_destination.search(raw):
             return None
         text = "\n".join(line for line in text.splitlines() if JAPANESE_RE.search(line))
-    findings = engine.check_text(config, text, repo_root=None, label=tool)
-    if not findings:
-        body = engine.judge_text(config, tool, text.splitlines())
-        findings = engine.judge_findings(config, [(tool, body)], strict=True)
+    findings = engine.check_texts(config, [(tool, text, None)])
     return engine.format_findings(findings, config.rules_path) if findings else None
 
 
-def main() -> int:
-    """標準入力のフック JSON を検査し、各エージェントの形式で判定を返す"""
-    agent = sys.argv[1] if len(sys.argv) > 1 else ""
-    gh_check = load_gh_check()
-    try:
-        reason = find_violation(json.load(sys.stdin), gh_check.load_engine(), antigravity=agent == "--antigravity")
-    except Exception as exc:
-        # 検査できないまま MCP 経由で投稿しないよう止める
-        reason = (
-            f"local-context-guard: 検査中にエラーが発生したため実行を止めました（{type(exc).__name__}: {exc}）。"
-            "原因を直してから実行し直してください。"
-        )
-    gh_check.emit_decision(reason, agent=agent)
-    return 0
-
-
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(gh_check.run_hook(find_violation))

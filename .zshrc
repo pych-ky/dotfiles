@@ -11,7 +11,6 @@ typeset -U path PATH
 path=(
   $HOME/.local/bin
   $HOMEBREW_PREFIX/opt/git/bin(N-/)
-  $HOMEBREW_PREFIX/opt/libpq/bin(N-/)  # keg-only の libpq
   $HOME/.orbstack/bin(N-/)
   $path
 )
@@ -29,10 +28,9 @@ for f in "$HOME"/.zsh/plugins/*/*.plugin.zsh(N); do
 done
 unset f
 
-. "$HOME/.shell/functions/git-worktree.sh"
-. "$HOME/.shell/functions/ghq.sh"
-. "$HOME/.shell/functions/codex.sh"
 . "$HOME/.shell/functions/claude.sh"
+. "$HOME/.shell/functions/codex.sh"
+. "$HOME/.shell/functions/ghq.sh"
 
 . <(fzf --zsh)
 # Karabiner の Home/End → Ctrl+Home/End を行頭・行末へ割り当て

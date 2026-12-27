@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-import importlib.util
+import importlib
 import re
 import subprocess
 import sys
@@ -27,11 +27,9 @@ SCISSORS_RE = re.compile(r"^#\s*-+\s*>8\s*-+\s*$")
 
 def load_patterns() -> tuple[str, str]:
     """AI が手で使う検査スクリプトと同じ形式の定義（ブランチ名, 件名）の読み込み"""
-    source = Path(__file__).resolve().parents[1] / ".config/agents/check-git-name.py"
-    spec = importlib.util.spec_from_file_location("check_git_name", source)
-    module = importlib.util.module_from_spec(spec)
     sys.dont_write_bytecode = True
-    spec.loader.exec_module(module)
+    sys.path.append(str(Path(__file__).resolve().parents[1] / ".config/agents"))
+    module = importlib.import_module("check-git-name")
     return module.BRANCH, module.SUBJECT
 
 

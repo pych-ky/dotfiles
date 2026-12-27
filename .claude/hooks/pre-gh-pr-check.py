@@ -3,14 +3,15 @@
 
 from __future__ import annotations
 
-import importlib.util
+import importlib
 import json
 import os
 import re
 import subprocess
 import sys
+from itertools import takewhile
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 GH_POST_ACTIONS = {
     "pr": frozenset({"create", "new", "edit", "comment", "review", "close", "reopen", "merge"}),
@@ -18,7 +19,8 @@ GH_POST_ACTIONS = {
 }
 # 宛先のリポジトリによらず検査する Linear への投稿
 ORCA_LINEAR_POST_ACTIONS = frozenset({"create", "save-issue", "attach", "comment add", "comment edit"})
-ORCA_VALUE_OPTS = frozenset({"--environment", "--pairing-code", "--workspace"})
+# サブコマンドの前に置ける、値を取るオプション
+VALUE_OPTS = frozenset({"-R", "--repo", "--environment", "--pairing-code", "--workspace"})
 # 値の全体が変数の参照だけで、実行するまで内容が決まらないもの
 FULL_VAR_RE = re.compile(r"^\s*\$\{?[A-Za-z_]\w*\}?\s*$")
 # 投稿コマンドのオプションと、値の種類（ラベルの末尾にも使う）
@@ -32,45 +34,29 @@ OPTION_KINDS = {
 ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 HEREDOC_OP_RE = re.compile(r"(?<!<)<<(?!<)-?\s*(?:'([^']+)'|\"([^\"]+)\"|\\?([A-Za-z0-9_.-]+))")
 PR_URL_RE = re.compile(r"https?://([^/]+/[^/]+/[^/]+)/(?:pull|issues)/\d+")
+# (cwd, repo_spec, [(label, text), ...], [(label, 本文ファイル, 実行前に読めないか), ...], 宛先によらず検査するか)
+Invocation = tuple[Path, str, list[tuple[str, str]], list[tuple[str, Path, bool]], bool]
 
-
-def load_module(name: str, source: Path) -> Any:
-    """リポジトリ内の別のフックの読み込み"""
-    spec = importlib.util.spec_from_file_location(name, source)
-    module = importlib.util.module_from_spec(spec)
-    # dataclass の型解決にモジュールの登録が必要
-    sys.modules[spec.name] = module
-    sys.dont_write_bytecode = True
-    spec.loader.exec_module(module)
-    return module
+sys.dont_write_bytecode = True
+sys.path += [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[2] / "git-hooks")]
 
 
 def load_engine() -> Any:
     """リポジトリの git-hooks にある検出エンジンの読み込み"""
-    return load_module("deny_local_context", Path(__file__).resolve().parents[2] / "git-hooks/deny_local_context.py")
+    return importlib.import_module("deny_local_context")
 
 
 def extract_heredocs(command: str) -> tuple[str, list[str]]:
     """コマンド文字列からヒアドキュメント本体を抽出し、残りのコマンド行と本文一覧を返す"""
-    lines = command.splitlines()
+    lines = iter(command.splitlines())
     cmd_lines: list[str] = []
     bodies: list[str] = []
-    idx = 0
-    while idx < len(lines):
-        line = lines[idx]
+    for line in lines:
         cmd_lines.append(line)
-        markers = [m.group(1) or m.group(2) or m.group(3) for m in HEREDOC_OP_RE.finditer(line)]
-        idx += 1
-        for marker in markers:
-            buf: list[str] = []
-            while idx < len(lines):
-                if lines[idx].strip() == marker:
-                    idx += 1
-                    break
-                buf.append(lines[idx])
-                idx += 1
-            if buf:
-                bodies.append("\n".join(buf))
+        for match in HEREDOC_OP_RE.finditer(line):
+            marker = match[1] or match[2] or match[3]
+            if body := list(takewhile(lambda text: text.strip() != marker, lines)):
+                bodies.append("\n".join(body))
     return "\n".join(cmd_lines), bodies
 
 
@@ -95,10 +81,10 @@ def split_shell_commands(guard: Any, command_text: str) -> list[list[tuple[str, 
     return items
 
 
-def skip_orca_options(argv: list[str], pos: int) -> int:
-    """orca のサブコマンド前に置かれたオプションを読み飛ばす"""
+def skip_options(argv: list[str], pos: int) -> int:
+    """サブコマンドの前に置かれたオプションを読み飛ばす"""
     while pos < len(argv) and argv[pos].startswith("-"):
-        pos += 2 if argv[pos] in ORCA_VALUE_OPTS else 1
+        pos += 2 if argv[pos] in VALUE_OPTS else 1
     return pos
 
 
@@ -107,15 +93,13 @@ def post_action(argv: list[str]) -> tuple[str, int, bool] | None:
     name = Path(argv[0]).name
     if name == "gh" and argv[1:2] and argv[1] in GH_POST_ACTIONS:
         # -R は pr・issue の直後にも置ける
-        pos = 2
-        while pos < len(argv) and argv[pos].startswith("-"):
-            pos += 2 if argv[pos] in {"-R", "--repo"} else 1
+        pos = skip_options(argv, 2)
         if pos < len(argv) and argv[pos] in GH_POST_ACTIONS[argv[1]]:
             return f"gh {argv[1]} {argv[pos]}", 2, False
     if name == "orca":
-        pos = skip_orca_options(argv, 1)
+        pos = skip_options(argv, 1)
         if pos < len(argv) and argv[pos] == "linear":
-            sub_pos = skip_orca_options(argv, pos + 1)
+            sub_pos = skip_options(argv, pos + 1)
             for size in (2, 1):
                 if " ".join(argv[sub_pos : sub_pos + size]) in ORCA_LINEAR_POST_ACTIONS:
                     return "orca linear " + " ".join(argv[sub_pos : sub_pos + size]), pos + 1, True
@@ -154,18 +138,15 @@ def post_options(argv: list[str], start: int, action: str) -> list[tuple[str, st
     return items
 
 
-def parse_gh_pr_invocations(
-    command: str,
-    initial_cwd: Path,
-) -> list[tuple[Path, str, list[tuple[str, str]], list[tuple[str, Path, bool]], bool]]:
-    """コマンド列から (cwd, repo_spec, [(label, text), ...], [(label, 本文ファイル, 実行前に読めないか), ...], 宛先によらず検査するか) を抽出"""
+def parse_gh_pr_invocations(command: str, initial_cwd: Path) -> list[Invocation]:
+    """コマンド列から投稿コマンドの宛先と本文を抽出"""
     cmd_text, heredoc_bodies = extract_heredocs(command)
-    guard = load_module("pre_bash_guard", Path(__file__).resolve().with_name("pre-bash-guard.py"))
+    guard = importlib.import_module("pre-bash-guard")
 
     cwd = initial_cwd
     cwd_stack: list[Path] = []
     seen_words: list[str] = []
-    invocations: list[tuple[Path, str, list[tuple[str, str]], list[tuple[str, Path, bool]], bool]] = []
+    invocations: list[Invocation] = []
 
     for tokens in split_shell_commands(guard, cmd_text):
         if tokens == "(":
@@ -280,9 +261,7 @@ def find_violation(payload: dict[str, Any], *, antigravity: bool) -> str | None:
     return check_invocations(parse_gh_pr_invocations(command, initial_cwd))
 
 
-def check_invocations(
-    invocations: list[tuple[Path, str, list[tuple[str, str]], list[tuple[str, Path, bool]], bool]],
-) -> str | None:
+def check_invocations(invocations: list[Invocation]) -> str | None:
     """検査対象あての投稿の本文・タイトルに含めない記述があれば拒否理由を返す"""
     if not invocations:
         return None
@@ -291,14 +270,14 @@ def check_invocations(
     config = engine.load_rules()
     if config is None:
         return None
-    findings: list[Any] = []
-    judge_items: list[tuple[str, str]] = []
+    contents: list[tuple[str, str, Path | None]] = []
     for cwd, repo_spec, texts, files, any_repo in invocations:
         repo_root = None
         if not any_repo:
-            repo_root, remote_spec = engine.resolve_repo_arg(repo_spec or None, cwd)
+            repo_root, remote_spec = engine.resolve_repo_arg(repo_spec, cwd)
             if not engine.resolve_target(config, repo_root=repo_root, remote_url=remote_spec):
                 continue
+        contents += [(label, text, repo_root) for label, text in texts]
         # 本文ファイルは送信先が対象と分かってから読む
         for label, path, touched in files:
             content = None if touched else engine.read_text_file(path)
@@ -309,26 +288,9 @@ def check_invocations(
                     "本文はファイルに先に用意して実際のパスを指定し、タイトルは文字列をそのまま指定して、別に実行してください。"
                     "close・reopen のコメントは、先に gh pr comment・gh issue comment の --body-file で投稿してください。"
                 )
-            texts.append((label, content))
-        for label, content in texts:
-            findings.extend(engine.check_text(config, content, repo_root=repo_root, label=label))
-            judge_items.append((label, engine.judge_text(config, label, content.splitlines())))
-    if not findings:
-        findings = engine.judge_findings(config, judge_items, strict=True)
+            contents.append((label, content, repo_root))
+    findings = engine.check_texts(config, contents)
     return engine.format_findings(findings, config.rules_path) if findings else None
-
-
-def emit_decision(reason: str | None, *, agent: str) -> None:
-    """判定の出力（Antigravity は毎回、ほかのエージェントは拒否するときだけ）"""
-    if agent == "--antigravity":
-        decision = {"decision": "deny", "reason": reason} if reason else {"decision": "allow"}
-        print(json.dumps(decision, ensure_ascii=False))
-    elif reason:
-        decision = {"permissionDecision": "deny", "permissionDecisionReason": reason}
-        # Copilot CLI は判定を最上位から読む
-        if agent != "--copilot":
-            decision = {"hookSpecificOutput": {"hookEventName": "PreToolUse", **decision}}
-        print(json.dumps(decision, ensure_ascii=False))
 
 
 def run_wrapped(real: str, args: list[str]) -> int:
@@ -363,28 +325,41 @@ def run_wrapped(real: str, args: list[str]) -> int:
     return subprocess.run([real, *args], input=stdin_data).returncode
 
 
-def main() -> int:
+def run_hook(find: Callable[..., str | None]) -> int:
     """標準入力のフック JSON を検査し、各エージェントの形式で判定を返す"""
-    if sys.argv[1:2] == ["--wrap"]:
-        try:
-            return run_wrapped(sys.argv[2], sys.argv[3:])
-        except Exception as exc:
-            print(
-                f"local-context-guard: 検査中にエラーが発生したため gh を実行しませんでした（{type(exc).__name__}: {exc}）。",
-                file=sys.stderr,
-            )
-            return 1
     agent = sys.argv[1] if len(sys.argv) > 1 else ""
     try:
-        reason = find_violation(json.load(sys.stdin), antigravity=agent == "--antigravity")
+        reason = find(json.load(sys.stdin), antigravity=agent == "--antigravity")
     except Exception as exc:
-        # 検査できないまま PR の本文・コメントを送らないよう止める
+        # 検査できないまま投稿しないよう止める
         reason = (
             f"local-context-guard: 検査中にエラーが発生したため実行を止めました（{type(exc).__name__}: {exc}）。"
             "原因を直してから実行し直してください。"
         )
-    emit_decision(reason, agent=agent)
+    # Antigravity は毎回、ほかのエージェントは拒否するときだけ判定を返す
+    if agent == "--antigravity":
+        print(json.dumps({"decision": "deny", "reason": reason} if reason else {"decision": "allow"}, ensure_ascii=False))
+    elif reason:
+        decision = {"permissionDecision": "deny", "permissionDecisionReason": reason}
+        # Copilot CLI は判定を最上位から読む
+        if agent != "--copilot":
+            decision = {"hookSpecificOutput": {"hookEventName": "PreToolUse", **decision}}
+        print(json.dumps(decision, ensure_ascii=False))
     return 0
+
+
+def main() -> int:
+    """gh のラッパーかフックとしての実行"""
+    if sys.argv[1:2] != ["--wrap"]:
+        return run_hook(find_violation)
+    try:
+        return run_wrapped(sys.argv[2], sys.argv[3:])
+    except Exception as exc:
+        print(
+            f"local-context-guard: 検査中にエラーが発生したため gh を実行しませんでした（{type(exc).__name__}: {exc}）。",
+            file=sys.stderr,
+        )
+        return 1
 
 
 if __name__ == "__main__":

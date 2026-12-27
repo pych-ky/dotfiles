@@ -9,8 +9,8 @@ setup_run_noninteractive_git() {
 # 未取得の非公開リポジトリを clone（アクセス不可のスキップは 3）
 setup_ensure_private_checkout() {
   local repository_dir="$1"
-  local repository_url="$2"
-  local label="$3"
+  local repository_url="https://github.com/pych-ky/${repository_dir##*/}.git"
+  local label="$2"
 
   [[ ! -e "$repository_dir" ]] || return 0
 
