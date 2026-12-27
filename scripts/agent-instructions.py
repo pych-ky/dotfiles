@@ -11,7 +11,7 @@ REPO = Path(__file__).resolve().parents[1]
 AGENTS = Path.home() / ".config/agents"
 RULES = Path.home() / ".gemini/config/rules"
 FILE_LIMIT = 24000
-# Lower this whenever cleanup shrinks the merged instructions.
+# Keep this fixed. Swap out a rule when a new one does not fit.
 LIMIT = 28259
 
 
@@ -66,6 +66,22 @@ def check(body):
     if errors:
         sys.exit("\n".join(f"error: {error}" for error in errors))
     print(f"info: agent instructions: {size:,} / {LIMIT:,} bytes ({LIMIT - size:,} left)")
+
+
+# List the lines missing from the installed copy so that agents recheck where each rule belongs.
+def report_added(body):
+    try:
+        installed = set((AGENTS / "AGENTS.md").read_bytes().splitlines())
+    except FileNotFoundError:
+        return
+    added = [line.decode() for line in body.splitlines() if line.strip() and line not in installed]
+    if added:
+        print(f"review: {len(added)} new or changed lines in the always-loaded instructions:")
+        print("\n".join(f"  {line}" for line in added))
+        print(
+            "review: keep a line here only if it applies to every task, forbids an irreversible operation, "
+            "or points to a reference file. Move other rules to a reference file."
+        )
 
 
 # Mark extra rules as always active and fingerprint them to detect local edits.
@@ -130,6 +146,7 @@ def obsolete_rules(names):
 # Stage the rule files and verify that they preserve the full text.
 def prepare(directory):
     body = (directory / "combined.md").read_bytes()
+    report_added(body)
     check(body)
     parts = split(body)
     while len(parts) < 2:
