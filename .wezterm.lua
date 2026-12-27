@@ -59,23 +59,6 @@ return {
       mods = "NONE",
       action = home_end("End", act.ScrollToBottom),
     },
-    -- セッション先頭・末尾とスクロールバックを同時に移動
-    {
-      key = "Home",
-      mods = "CMD",
-      action = act.Multiple({
-        act.SendKey({ key = "Home", mods = "CTRL" }),
-        act.ScrollToTop,
-      }),
-    },
-    {
-      key = "End",
-      mods = "CMD",
-      action = act.Multiple({
-        act.SendKey({ key = "End", mods = "CTRL" }),
-        act.ScrollToBottom,
-      }),
-    },
     {
       key = "a",
       mods = "CMD",
@@ -89,11 +72,6 @@ return {
     {
       key = "d",
       mods = "CMD|SHIFT",
-      action = act.SplitVertical({ domain = "CurrentPaneDomain" }),
-    },
-    {
-      key = "d",
-      mods = "ALT|SHIFT",
       action = act.SplitVertical({ domain = "CurrentPaneDomain" }),
     },
     {

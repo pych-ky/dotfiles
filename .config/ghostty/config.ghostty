@@ -8,12 +8,6 @@ keybind = home=csi:1;5H
 keybind = chain=scroll_to_top
 keybind = end=csi:1;5F
 keybind = chain=scroll_to_bottom
-keybind = cmd+home=csi:1;5H
-keybind = chain=scroll_to_top
-keybind = cmd+end=csi:1;5F
-keybind = chain=scroll_to_bottom
 
 keybind = ctrl+page_up=previous_tab
 keybind = ctrl+page_down=next_tab
-
-keybind = alt+shift+d=new_split:down
