@@ -35,14 +35,6 @@ unset f
 . "$HOME/.shell/functions/claude.sh"
 
 . <(fzf --zsh)
-# cghq 後にプロンプトを再描画
-_cghq_widget() {
-  cghq
-  zle reset-prompt
-}
-zle -N _cghq_widget
-bindkey '^G' _cghq_widget
-
 # Karabiner の Home/End → Ctrl+Home/End を行頭・行末へ割り当て
 bindkey '^[[1;5H' beginning-of-line
 bindkey '^[[1;5F' end-of-line
