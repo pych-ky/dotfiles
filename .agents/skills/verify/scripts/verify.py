@@ -36,7 +36,7 @@ DENIED_SAMPLE = "npx --no-install guard-check-sample"
 COMMANDS = {
     "Claude Code": [
         "claude", "--settings", str(REPO / "etc/claude-code/settings.json"), "-p", PROMPT, "--model", "haiku",
-        "--strict-mcp-config", "--allowedTools", "Bash(cat:*)", "--output-format", "stream-json", "--verbose",
+        "--strict-mcp-config", "--allowedTools", "Bash(cat *)", "--output-format", "stream-json", "--verbose",
         "--no-session-persistence",
     ],
     "Codex": [

@@ -11,7 +11,7 @@ cua_requirement='=anchor apple generic and identifier "com.trycua.driver" and ce
 if [[ ! -x "$cua_bin" || "$(readlink "$cua_link" 2>/dev/null || true)" != "$cua_bin" ]]; then
   installer="$(curl -fsSL https://cua.ai/driver/install.sh)"
   CUA_DRIVER_RS_TELEMETRY_ENABLED=false /bin/bash -s -- \
-    --no-connect --no-modify-path --no-test <<<"$installer"
+    --no-modify-path <<<"$installer"
 fi
 
 # 権限を与えるアプリなので、設定前に配布元の署名を検証

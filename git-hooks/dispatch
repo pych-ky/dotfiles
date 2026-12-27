@@ -7,61 +7,22 @@ set -uo pipefail
 hook_name="$(basename "$0")"
 local_hook="$(git rev-parse --git-common-dir 2>/dev/null)/hooks/${hook_name}"
 
+hooks_dir="$(cd "$(dirname "$0")" && pwd)"
+
 lfs_hooks=' pre-push post-checkout post-commit post-merge '
 
-stdin_hooks=' pre-push post-rewrite '
-
 stdin_data=
-stdin_captured=0
-if [[ "$stdin_hooks" == *" $hook_name "* ]] && [[ ! -t 0 ]]; then
-  stdin_data="$(cat)"
-  stdin_captured=1
-fi
+case "$hook_name" in
+pre-push | post-rewrite) stdin_data="$(cat)" ;;
+esac
 
-# 保存した標準入力で実行
+# Git から受け取った標準入力を渡して実行
 run_with_stdin() {
-  if ((stdin_captured == 0)); then
-    "$@"
-  elif [[ -n "$stdin_data" ]]; then
-    printf '%s\n' "$stdin_data" | "$@"
-  else
-    "$@" </dev/null
-  fi
+  printf '%s' "${stdin_data:+$stdin_data$'\n'}" | "$@"
 }
-
-# IGNORE_GLOBAL_HOOKS とリポジトリ root を物理パスで照合
-ignores_repo() {
-  local file="$1"
-  local root="$2"
-  local line
-
-  root="$(cd -P -- "$root" && pwd -P)" || return 1
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    # CWD 次第で別リポジトリに一致する相対パスは無視
-    [[ "$line" == /* ]] || continue
-    [[ "$line" == / ]] || line="${line%/}"
-    if [[ -d "$line" ]]; then
-      line="$(cd -P -- "$line" && pwd -P)" || continue
-    fi
-    [[ "$line" == "$root" ]] && return 0
-  done <"$file"
-  return 1
-}
-
-# IGNORE_GLOBAL_HOOKS は secretlint・denylist・ローカル環境記述の検査だけを省略
-hooks_dir="$(cd "$(dirname "$0")" && pwd)"
-ignore_file="$(dirname "$hooks_dir")/IGNORE_GLOBAL_HOOKS"
-git_root="$(git rev-parse --show-superproject-working-tree 2>/dev/null || true)"
-[[ -n "$git_root" ]] ||
-  git_root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
-skip_global_checks=0
-if [[ -f "$ignore_file" && -n "$git_root" ]] &&
-  ignores_repo "$ignore_file" "$git_root"; then
-  skip_global_checks=1
-fi
 
 # 秘密値を漏らさないよう blob 検査の全出力を抑止
-if ((! skip_global_checks)) && [[ "$hook_name" == pre-commit ]]; then
+if [[ "$hook_name" == pre-commit ]]; then
   # プロジェクトの Node.js 設定に依存せず共通の LTS で検査
   if ! secretlint_node="$(mise -C "$HOME" which node --tool node@lts 2>/dev/null)" ||
     ! secretlint_cli="$(mise -C "$HOME" which secretlint 2>/dev/null)"; then
@@ -71,12 +32,6 @@ if ((! skip_global_checks)) && [[ "$hook_name" == pre-commit ]]; then
   fi
   secretlint_config='{"rules":[{"id":"@secretlint/secretlint-rule-preset-recommend"}]}'
   secretlint=(env "PATH=${secretlint_node%/*}:$PATH" "$secretlint_cli" --secretlintrcJSON "$secretlint_config" --maskSecrets)
-  # 空コミット・削除のみでも実行・設定・ルールを検証
-  if ! "${secretlint[@]}" --stdinFileName=secretlint-preflight </dev/null >/dev/null 2>&1; then
-    printf 'error: secretlint を実行できません。導入状態とフック内の設定を確認してください\n' >&2
-    exit 1
-  fi
-
   if ! {
     # rename を追加・削除に分け、1 レコード 1 パス化
     git --no-replace-objects diff --cached --raw --no-abbrev --no-renames --diff-filter=d \
@@ -101,30 +56,15 @@ if ((! skip_global_checks)) && [[ "$hook_name" == pre-commit ]]; then
   fi
 fi
 
-check_git_rules="$(dirname "$0")/check-git-rules"
-if [[ "$hook_name" == commit-msg || "$hook_name" == pre-push ]] &&
-  [[ -x "$check_git_rules" ]]; then
-  run_with_stdin "$check_git_rules" "$hook_name" "$@" || exit $?
-fi
-
-check_agent_verify="$(dirname "$0")/check-agent-verify"
-if [[ "$hook_name" == pre-push && -x "$check_agent_verify" ]]; then
-  run_with_stdin "$check_agent_verify" "$hook_name" "$@" || exit $?
-fi
-
-deny_private_strings="$(dirname "$0")/deny-private-strings"
-if ((! skip_global_checks)) &&
-  [[ "$hook_name" == pre-commit || "$hook_name" == pre-push ]] &&
-  [[ -x "$deny_private_strings" ]]; then
-  run_with_stdin "$deny_private_strings" "$hook_name" "$@" || exit $?
-fi
-
-deny_local_context="$(dirname "$0")/deny-local-context"
-if ((! skip_global_checks)) &&
-  [[ "$hook_name" == pre-commit || "$hook_name" == commit-msg || "$hook_name" == pre-push ]] &&
-  [[ -x "$deny_local_context" ]]; then
-  run_with_stdin "$deny_local_context" "$hook_name" "$@" || exit $?
-fi
+checks=
+case "$hook_name" in
+pre-commit) checks='deny-private-strings deny-local-context' ;;
+commit-msg) checks='check-git-rules deny-local-context' ;;
+pre-push) checks='check-git-rules check-agent-verify deny-private-strings deny-local-context' ;;
+esac
+for check in $checks; do
+  run_with_stdin "$hooks_dir/$check" "$hook_name" "$@" || exit $?
+done
 
 if [[ -x "$local_hook" ]]; then
   run_with_stdin "$local_hook" "$@" || exit $?

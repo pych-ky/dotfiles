@@ -229,26 +229,9 @@ install_zsh_plugin() {
 
 # Codex に Linear プラグインを導入
 setup_codex_plugins() {
-  local plugins
-  local install_output
-  local status
-
   # codex plugin は全プラグインの一覧の取り直しで1分以上かかることがあるため、導入済みは保存先の版フォルダで判定する
-  compgen -G "${CODEX_HOME:-$HOME/.codex}/plugins/cache/openai-curated-remote/linear/*/" >/dev/null && return 0
-
-  plugins="$(codex plugin list --json)" || {
-    record_failure 'Codex plugin list' "$?"
-    return 0
-  }
-  if jq -e '.installed | any(.pluginId == "linear@openai-curated-remote")' <<<"$plugins" >/dev/null; then
-    return 0
-  fi
-
-  install_output="$(codex plugin add --json linear@openai-curated-remote)" || {
-    status=$?
-    [[ -z "$install_output" ]] || printf '%s\n' "$install_output" >&2
-    record_failure 'Codex plugin: linear@openai-curated-remote' "$status"
-  }
+  compgen -G "$HOME/.codex/plugins/cache/openai-curated-remote/linear/*/" >/dev/null ||
+    codex plugin add linear@openai-curated-remote
 }
 
 # 非公開設定を取得・適用
@@ -256,8 +239,7 @@ setup_private_overlay() {
   local overlay_dir="$HOME/ghq/github.com/pych-ky/dotfiles-private"
   local status=0
 
-  setup_ensure_private_checkout "$overlay_dir" \
-    https://github.com/pych-ky/dotfiles-private.git 'Private settings' || status=$?
+  setup_ensure_private_checkout "$overlay_dir" 'Private settings' || status=$?
   case "$status" in
   0) run_setup 'Private settings' "$overlay_dir/setup.sh" ;;
   3) skipped_steps+=('Private settings (repository is inaccessible)') ;;
@@ -317,7 +299,7 @@ step 'Codex'
 install_user_cli codex 'Codex installer' \
   https://chatgpt.com/codex/install.sh env CODEX_NON_INTERACTIVE=1 /bin/sh -s --
 run_setup 'Codex settings' "$repo_dir/scripts/setup-codex.sh"
-setup_codex_plugins
+run_and_record 'Codex plugin: linear@openai-curated-remote' setup_codex_plugins
 
 step 'Hermes Agent'
 install_user_cli hermes 'Hermes Agent installer' \

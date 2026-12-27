@@ -13,23 +13,12 @@ read_input_json() {
   done < <(
     jq -j '
       # 表示用の割合を切り上げ、上限を100にする
-      def percent:
-        if (type == "number" and . >= 0) or (type == "string" and test("^[0-9]+([.][0-9]+)?$"))
-        then [tonumber | ceil, 100] | min
-        else null end;
-
-      # コンテキストの使用率を取得し、未指定ならトークン数から求める
-      def context_used:
-        (.used_percentage | percent) //
-        (if (.total_input_tokens | tostring | test("^[0-9]+$")) and
-            (.context_window_size | tostring | test("^[1-9][0-9]*$"))
-         then (.total_input_tokens | tonumber) * 100 / (.context_window_size | tonumber) | percent
-         else 0 end);
+      def percent: if . == null then null else [ceil, 100] | min end;
 
       .workspace.current_dir,
       (.model | .display_name // .id),
       .effort.level,
-      (.context_window | context_used),
+      (.context_window.used_percentage | percent),
       (.rate_limits.five_hour.used_percentage | percent),
       (.rate_limits.seven_day.used_percentage | percent),
       (.fast_mode | tostring)

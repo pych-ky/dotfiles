@@ -25,13 +25,13 @@
     }
   },
   "orca": {
-    "revision": "1.4.304",
+    "revision": "1.4.324",
     "skills": {
-      "orca-cli": "1a73d771e605d4da22406c744b8f44bb8a1ad4e6254df60cc16587c54335b4b3",
-      "orca-computer-use": "ebe44911a77e62c4c796b8d8887bfbd6af5ad5b8ffd77d910a240718e6c4ecd3",
-      "orchestration": "17746ed9bb631bfcede84ad4d51dea5f6de12a8c73c00bf875604ef75bcee2f8",
-      "orca-linear": "dea2cfd2a1144a31bd2d993b863377de2429d66b408e662c4a669b581233248c",
-      "orca-guides": "6913ed35b0b5216082479b2ba665fa3436e3f47a822c9d7726b196a1a4421d22"
+      "orca-cli": "16b4ea4ab4e92601ff2d32b2284bfde53fa21f792365320691ecbeb726240870",
+      "orca-computer-use": "f62aa8e8cc4d4f9be8c187631ef07228c1e77fc60b4f4791c2b1ffe94bd0a192",
+      "orchestration": "2a7eff75e961c5980ea50127fd0453f5ac9f8454954ef42b49f0bf07173288f9",
+      "orca-linear": "87c4f1ec5f66299c6db44bfec7fdaf942b7003245e549114283bcbd49ae33dc3",
+      "orca-guides": "24e7685def78d8f36f5c5adbeb1c2b2b1e96ec1b45ff232469609a77303cbc05"
     }
   },
   "cua-driver": {

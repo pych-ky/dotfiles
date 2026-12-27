@@ -23,7 +23,7 @@ macOS 設定の一部は再ログイン後に反映される。
 
 - システム設定 > プライバシーとセキュリティ
   - 必要なアプリにフルディスクアクセス・アクセシビリティ・入力監視を許可
-  - ログイン項目の登録には、オートメーションで System Events を許可
+  - ログイン項目の登録にはオートメーションで System Events を許可
 - システム設定 > 一般 > ログイン項目と拡張機能
   - 「ログイン時に開く」: Stats の登録を確認
   - 「アプリのバックグラウンドでのアクティビティ」: Karabiner・Logi Options+・Logitech Inc をオン
@@ -115,7 +115,6 @@ security add-generic-password -s playwright-mcp-extension-token -a "$USER" -w
 - Claude Code は `claude mcp add --scope user playwright-extension -- "$HOME/.local/bin/start-playwright-extension-mcp"` で登録する
 - GitHub Copilot CLI は `copilot mcp add playwright-extension --env PLAYWRIGHT_MCP_OUTPUT_DIR=/private/tmp/playwright-mcp --env PLAYWRIGHT_MCP_OUTPUT_MAX_SIZE=52428800 -- "$HOME/.local/bin/start-playwright-extension-mcp"` で登録する
   - 起動時の通信タイムアウトで `playwright-extension` などのユーザー設定 MCP サーバーがブロックされたときは、通信回復後に同じセッションで `/mcp reload` を実行すると復旧する
-  - OS の自動プロキシ設定（PAC）経由でタイムアウトする場合は、環境変数 `COPILOT_SYSTEM_PROXY=0` で自動適用を無効化できる（明示的な `HTTP_PROXY`・`HTTPS_PROXY` は引き続き有効）
 
 ## 個別セットアップ
 
@@ -149,22 +148,10 @@ brew bundle upgrade --file=macos/Brewfile
 
 ### 共通設定
 
-反映したい設定に対応するスクリプトを実行する。
+反映したい設定に対応する `scripts/setup-*.sh` を実行する。
 
-- Git は `./scripts/setup-git.sh`
-- macOS は `./scripts/setup-macos.sh`。電源管理も反映する場合は事前に `sudo -v` で認証する
-- Orca は `./scripts/setup-orca.sh`
-- メニューバーは `./scripts/setup-menubar.sh`
-- Codex Custom Pets は `./scripts/setup-pets.sh`
-- Agent Skills は `./scripts/setup-skills.sh`
-- Cua Driver は `./scripts/setup-cua-driver.sh`
-
-Codex Custom Pets と Agent Skills のセットアップでは、対象リポジトリが未取得の場合だけ clone する。
-既存の clone を更新する手順は各リポジトリの README を参照する。 [Codex Custom Pets](https://github.com/pych-ky/codex-custom-pets#readme)・[Agent Skills](https://github.com/pych-ky/agent-skills#readme)
-
-### Node の CLI 復元
-
-- Node の導入・更新時に CLI の復元が失敗した場合は、原因を解消して `mise install node` を再実行する
+- `./scripts/setup-macos.sh` で電源管理も反映する場合は事前に `sudo -v` で認証する
+- `./scripts/setup-pets.sh` と `./scripts/setup-skills.sh` は取得済みのリポジトリを更新しない
 
 ## 設定の管理
 
@@ -180,8 +167,8 @@ Codex Custom Pets と Agent Skills のセットアップでは、対象リポジ
 
 Codex Browser Use・Codex CLI と Orca のプロファイル・Orca キー設定・Computer Use 常時許可一覧はリンクせずコピーする。
 
-- アプリ側の変更は、共通化する分だけ次回セットアップ前にリポジトリへ取り込む
-- Orca キー設定の反映後は、Orca のキーボード設定で再読み込みするか再起動する
+- アプリ側の変更は共通化する分だけ次回セットアップ前にリポジトリへ取り込む
+- Orca キー設定の反映後は Orca のキーボード設定で再読み込みするか再起動する
 
 ### Claude Code
 
@@ -205,14 +192,14 @@ Codex Browser Use・Codex CLI と Orca のプロファイル・Orca キー設定
   - 変更後は Orca を終了してから `./scripts/setup-orca.sh` を実行する
 - Codex 画面・Chrome / Edge 拡張はアプリが管理する端末固有の `~/.codex/config.toml` を共有する
   - Orca の通常の `config.toml` も同じ内容に同期されるため、Orca 専用の設定には使わない
-- 権限の変更後は、新規タスクで「保護付きフルアクセス」が選ばれていることを確認する
+- 権限の変更後は新規タスクで「保護付きフルアクセス」が選ばれていることを確認する
   - 既存タスクは旧承認方式を引き継ぐ
 - 組み込みの「フルアクセス」を選び直すと承認方式が `never` に戻る
 
 ### Antigravity CLI
 
-`./scripts/link-dotfiles.sh` でモデル、サンドボックス、実行前ガード、終了時の差分検査、利用枠表示と MCP の設定を反映する。
 既定モデルを変えるときは `.gemini/antigravity-cli/settings.json` と Orca の起動引数（`macos/orca.json`）を揃える。
+変更後は `./scripts/link-dotfiles.sh` と、Orca を終了してから `./scripts/setup-orca.sh` を実行する。
 Linear は初回に本人が `agy` の `/mcp` で `linear` を選び、`Authenticate` からログインする。
 
 ### GitHub Copilot CLI
@@ -229,7 +216,6 @@ Linear は初回に本人が `agy` の `/mcp` で `linear` を選び、`Authenti
 - Homebrew 版は[公式サポート対象外](https://hermes-agent.nousresearch.com/docs/getting-started/platform-support)のため使わない
 - 端末へ適用する設定は dotfiles に置き、会話・スケジュール参照用の personal-ai-assistant には置かない
 - 設定は `./scripts/setup-hermes.sh` で適用する。変更時は編集して再実行する
-- `~/.hermes/config.yaml` はリンクせず、認証情報・会話履歴・自動生成状態も Git 管理外にする
 - 認証は `hermes auth add openai-codex --type oauth --browser` で ChatGPT にログインする
   - 既存の Codex・Claude Code の認証は共有されない
 - 初回起動時と変更時に `.hermes/hooks/pre-tool-guard.sh` の実行を承認し、`hermes hooks doctor` で確認する
@@ -244,7 +230,3 @@ Linear は初回に本人が `agy` の `/mcp` で `linear` を選び、`Authenti
 
 - 初回の権限付与は通常のターミナルで `./scripts/setup-cua-driver.sh` を実行し、macOS のアクセシビリティ・画面収録を許可する
 - 更新は `cua-driver update --apply` で行う
-- 登録先の反映方法
-  - Codex（`etc/codex/config.toml`）・Antigravity CLI（`.gemini/config/mcp_config.json`）は `./scripts/link-dotfiles.sh`
-  - Hermes Agent は `./scripts/setup-hermes.sh`
-  - Claude Code・GitHub Copilot CLI とスキルパックは `./scripts/setup-cua-driver.sh`

@@ -11,7 +11,7 @@ if [[ "$mode" != pre-commit && "$mode" != pre-push && "$mode" != worktree ]]; th
   exit 2
 fi
 
-config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles"
+config_dir="$HOME/.config/dotfiles"
 # 非公開側で配置。1 行 1 固定文字列、大小文字は区別しない
 denylist_file="$config_dir/denylist.txt"
 public_url_origins_file="$config_dir/public-url-origins.txt"
@@ -93,42 +93,21 @@ filter_public_origins() {
 }
 
 # パターン自身が一致する配置元リポジトリは検査を省略
-denylist_source="$(readlink -f "$denylist_file" 2>/dev/null || true)"
-current_repo="$(git rev-parse --show-toplevel 2>/dev/null || true)"
-denylist_repo=
-if [[ -n "$denylist_source" ]]; then
-  denylist_repo="$(
-    git -C "$(dirname "$denylist_source")" rev-parse --show-toplevel 2>/dev/null ||
-      true
-  )"
-fi
-if [[ -n "$current_repo" && -n "$denylist_repo" ]]; then
-  current_repo="$(cd -P -- "$current_repo" 2>/dev/null && pwd)"
-  denylist_repo="$(cd -P -- "$denylist_repo" 2>/dev/null && pwd)"
-  [[ "$current_repo" == "$denylist_repo" ]] && exit 0
-fi
+current_repo="$(git rev-parse --show-toplevel 2>/dev/null)"
+denylist_repo="$(git -C "$(dirname "$(readlink -f "$denylist_file")")" rev-parse --show-toplevel 2>/dev/null)"
+[[ "$current_repo" -ef "$denylist_repo" ]] && exit 0
 
 # 全 remote・push 先の業務用パターン一致を確認
 is_work_repository() {
-  local url has_remote=0
+  local work_patterns urls
 
-  [[ -r "$work_remotes_file" ]] || return 1
-  [[ -n "$(strip_pattern_file "$work_remotes_file")" ]] || return 1
-
-  if [[ "$mode" == pre-push ]]; then
-    [[ -n "$remote_url" ]] || return 1
-    printf '%s\n' "$remote_url" |
-      grep -iF -f <(strip_pattern_file "$work_remotes_file") >/dev/null || return 1
-  fi
-
-  while IFS= read -r url; do
-    [[ -n "$url" ]] || continue
-    printf '%s\n' "$url" |
-      grep -iF -f <(strip_pattern_file "$work_remotes_file") >/dev/null || return 1
-    has_remote=1
-  done < <(git remote -v 2>/dev/null | awk '{ print $2 }' | sort -u)
-
-  ((has_remote))
+  work_patterns="$(strip_pattern_file "$work_remotes_file" 2>/dev/null)"
+  urls="$(git remote -v 2>/dev/null | awk '{ print $2 }')"
+  [[ -n "$work_patterns" && -n "$urls" ]] || return 1
+  [[ "$mode" != pre-push ]] || urls+=$'\n'"$remote_url"
+  # 一致しない接続先が1つもないときの終了コードは 1
+  grep -viF -f <(printf '%s\n' "$work_patterns") <<<"$urls" >/dev/null
+  [[ $? == 1 ]]
 }
 
 if is_work_repository; then
@@ -292,8 +271,8 @@ scan_push_postimages() {
 # push 対象コミットを検査
 scan_pre_push() {
   local _local_ref local_sha _remote_ref remote_sha
-  local -a range remote_tips
-  local commit hit count commits tips
+  local -a range
+  local commit hit commits
 
   while read -r _local_ref local_sha _remote_ref remote_sha; do
     [[ -n "${local_sha:-}" ]] || continue
@@ -303,25 +282,12 @@ scan_pre_push() {
     if [[ "${remote_sha:-}" =~ ^0+$ ]]; then
       # fetch・実送信先が同じ remote の履歴だけ除外
       # --remotes は private 履歴の public 初回 push を見逃す
-      remote_tips=()
-      if [[ -n "$remote_name" && -n "$remote_url" ]] &&
-        [[ "$(git remote get-url "$remote_name" 2>/dev/null)" == "$remote_url" ]]; then
-        tips="$(git for-each-ref --format='%(objectname)' \
-          "refs/remotes/$remote_name/" 2>/dev/null)" || return 1
-        while IFS= read -r commit; do
-          [[ -n "$commit" ]] && remote_tips+=("$commit")
-        done <<<"$tips"
-      fi
       range=("$local_sha")
-      ((${#remote_tips[@]} == 0)) || range+=(--not "${remote_tips[@]}")
+      if [[ -n "$remote_url" && "$(git remote get-url "$remote_name" 2>/dev/null)" == "$remote_url" ]]; then
+        range+=(--not "--remotes=$remote_name")
+      fi
     else
       range=("$remote_sha..$local_sha")
-    fi
-
-    count="$(git rev-list --count "${range[@]}" 2>/dev/null)" || return 1
-    if ((count > 1000)); then
-      printf 'denylist: %s 件のコミットを検査します (時間がかかります)\n' \
-        "$count" >&2
     fi
 
     # 途中で削除された内容も検出するため各コミットを検査

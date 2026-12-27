@@ -1,28 +1,20 @@
 #!/usr/bin/env python3
 """Hermes のツール入力を共通ガードで静的検査"""
 
-import importlib.util
+import importlib
 import json
 import re
 import sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-
-
-def load_hook(name):
-    """共通フックの読み込み"""
-    source = Path(__file__).resolve().parents[2] / f".claude/hooks/{name}.py"
-    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), source)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+sys.path.append(str(Path(__file__).resolve().parents[2] / ".claude/hooks"))
 
 
 def gh_pr_violation(command, workdir):
     """対象リポジトリへの PR・Issue の本文・タイトルの拒否理由"""
     try:
-        check = load_hook("pre-gh-pr-check")
+        check = importlib.import_module("pre-gh-pr-check")
         if workdir and Path(workdir).is_absolute():
             return check.find_violation({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": workdir}, antigravity=False)
         # 端末は前回の cd の移動先で動くが、フックの入力にはその場所がないため、宛先や本文ファイルを推測しない
@@ -60,7 +52,7 @@ def main():
     try:
         event = json.load(sys.stdin)
         tool, arguments, cwd = event["tool_name"], event["tool_input"], event["cwd"]
-        guard = load_hook("pre-bash-guard")
+        guard = importlib.import_module("pre-bash-guard")
         try:
             if tool == "terminal":
                 guard.scan(arguments["command"], arguments.get("workdir") or cwd)
