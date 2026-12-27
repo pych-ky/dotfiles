@@ -19,23 +19,20 @@ def inspect_tool(guard, event):
         if args["Action"] == "send_input":
             guard.scan(args["Input"], cwd)
     else:
-        path_key = {
-            "view_file": "AbsolutePath", "read_file": "Path", "grep_search": "SearchPath",
-            "write_to_file": "TargetFile", "edit_file": "Path", "replace_file_content": "TargetFile",
-            "multi_replace_file_content": "TargetFile",
-        }[tool]
-        target = args[path_key]
+        target = args["Path"]
         if not isinstance(target, str) or not target:
             raise ValueError("missing path")
         if guard.credential_path(target, cwd):
             raise guard.Denied(guard.CREDENTIAL_REASON)
-        if tool == "grep_search":
-            directory = os.path.join(cwd, target)
-            patterns = args.get("Includes", [])
-            if not isinstance(patterns, list):
-                raise ValueError("invalid search patterns")
-            if any(guard.credential_path(pattern, directory) for pattern in patterns):
-                raise guard.Denied(guard.CREDENTIAL_REASON)
+
+
+def approval_reason(event):
+    """承認画面に出すコマンドの説明（制御文字と改行は空白にし、長い説明は切り詰める）"""
+    call = event["toolCall"]
+    summary = call["args"].get("toolSummary")
+    if call["name"] != "run_command" or not isinstance(summary, str):
+        return ""
+    return " ".join("".join(char if char.isprintable() else " " for char in summary).split())[:300]
 
 
 def main():
@@ -48,7 +45,11 @@ def main():
         spec.loader.exec_module(guard)
         result = {"decision": "allow"}
         try:
-            inspect_tool(guard, json.load(sys.stdin))
+            event = json.load(sys.stdin)
+            inspect_tool(guard, event)
+            # ask は許可済みの操作では確認を増やさず、確認が出るときだけ理由を表示する
+            if reason := approval_reason(event):
+                result = {"decision": "ask", "reason": reason}
         except guard.Denied as error:
             result = {"decision": "deny", "reason": str(error)}
     except Exception:

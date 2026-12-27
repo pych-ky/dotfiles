@@ -251,9 +251,13 @@ configure_agent_settings() {
     merge="(. * \$repo[0]) | .hooks = \$repo[0].hooks"
     ;;
   .gemini/antigravity-cli/settings.json)
-    # サンドボックスでは絶対パスを使い、端末側の拒否ルールも残す
+    # サンドボックスでは絶対パスを使い、端末側の許可・拒否ルールも残す
+    # ブラウザ・画面を操作する MCP の許可だけは、自動判定のフックが落ちたときに素通りするため残さない
     inputs+=(--rawfile paths "${source%/*}/denied-paths")
-    merge=". * \$repo[0] | .permissions.deny |= ((. // []) + [
+    merge="(.permissions.allow // []) as \$allow | . * \$repo[0]
+    | .permissions.allow = (.permissions.allow + \$allow
+      | map(select(test(\"^mcp\\\\((\\\\*|playwright-|cua-driver)\") | not)) | unique)
+    | .permissions.deny |= ((. // []) + [
       \$paths | split(\"\\n\")[] | select(length > 0) as \$path |
       (\"read_file\", \"write_file\") + \"(\(\$ENV.HOME)/\(\$path))\"
     ] | unique)"
@@ -449,6 +453,8 @@ main() {
 
     ## AI エージェント
 
+    ".claude/hooks/approval-language-check.py"
+    ".claude/hooks/approval-language-check.sh"
     ".claude/hooks/pre-bash-guard.py"
     ".claude/hooks/pre-bash-guard.sh"
     ".claude/hooks/pre-gh-pr-check.py"
@@ -461,6 +467,7 @@ main() {
     ".claude/hooks/stop-language-check.py"
     ".claude/hooks/stop-language-check.sh"
     ".copilot/statusline.sh"
+    ".gemini/antigravity-cli/action-judge.py"
     ".gemini/antigravity-cli/context-budget-guard.py"
     ".gemini/antigravity-cli/pre-tool-guard.py"
     ".gemini/antigravity-cli/statusline.py"

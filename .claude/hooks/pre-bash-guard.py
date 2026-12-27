@@ -12,9 +12,29 @@ class Denied(Exception):
     """deny として返す危険操作"""
 
 
-CREDENTIAL_REASON = "認証情報ファイルの直接読み取り・持ち出しは許可していません。"
-DESTRUCTIVE_REASON = "強制的な変更破棄、検証の迂回、ディスクの破壊は許可していません。"
-GOOGLE_MODEL_REASON = "Gemini CLI への自動依頼や、Gemini のモデルを呼ぶ Google API への直接接続は禁止されています。"
+CREDENTIAL_REASON = (
+    "認証情報ファイルの直接読み取り・持ち出しは許可していません。"
+    "ファイルの有無は test -f で、ログイン状態は gh auth status など値を表示しないコマンドで確かめてください。"
+)
+SECRET_OUTPUT_REASON = (
+    "資格情報や秘密値を直接出力・取得する操作は許可していません。"
+    "ログイン状態は gh auth status など値を表示しないコマンドで確かめ、認証は各 CLI の内部処理に任せてください。"
+    "値そのものが必要なら本人に操作を頼んでください。"
+)
+DESTRUCTIVE_REASON = (
+    "強制的な変更破棄、検証の迂回、ディスクの破壊は許可していません。"
+    "git switch・git revert など変更を消さない操作を使い、検査で止まったら原因を直してください。"
+    "ほかに方法がなければ、対象と失われる変更を示して本人に手動での実行を頼んでください。"
+)
+EXEC_OVERRIDE_REASON = (
+    "保護機構や認証処理を迂回する実行設定は許可していません。"
+    "今のフックと認証設定のまま実行し、止まったら表示された原因を直してください。"
+    "設定の変更が必要なら本人に頼んでください。"
+)
+GOOGLE_MODEL_REASON = (
+    "Gemini CLI への自動依頼や、Gemini のモデルを呼ぶ Google API への直接接続は禁止されています。"
+    "Gemini に依頼するなら公式の Antigravity CLI（agy）を使ってください。"
+)
 GHTKN_REASON = "ghtkn の exec・get・git-credential は許可していません。GitHub の操作は git と認証済みの gh を使ってください。"
 PACKAGE_RUNNER_REASON = (
     "その場でパッケージを取得・実行するコマンド（npx・pnpx・pnx・bunx・npm exec・npm x・pnpm dlx・yarn dlx・bun x・各ツールの create）は、"
@@ -80,9 +100,9 @@ RULES = [
     (reason, line.split())
     for table, reason in (
         ("ghtkn exec|get|git-credential", GHTKN_REASON),
-        (SECRET_OUTPUTS, "資格情報や秘密値を直接出力・取得する操作は許可していません。"),
+        (SECRET_OUTPUTS, SECRET_OUTPUT_REASON),
         (DESTRUCTIVE_OPERATIONS, DESTRUCTIVE_REASON),
-        (EXEC_OVERRIDES, "保護機構や認証処理を迂回する実行設定は許可していません。"),
+        (EXEC_OVERRIDES, EXEC_OVERRIDE_REASON),
     )
     for line in table.strip().splitlines()
 ]
@@ -311,14 +331,17 @@ def check_common(argv, cwd):
         if command == "printenv" and (not operands or any(map(secret_name, operands))) or (
             command == "env" and all(arg.startswith("-") or "=" in arg for arg in args)
         ):
-            raise Denied("環境変数の一括出力・秘密値の表示は許可していません。")
+            raise Denied(
+                "環境変数の一括出力・秘密値の表示は許可していません。必要な変数だけを printenv PATH のように名前で指定し、"
+                '秘密値は設定の有無だけを test -n "$変数名" で確かめてください。'
+            )
         if package_runner(command, args):
             raise Denied(PACKAGE_RUNNER_REASON)
     if command == "rm" and in_order([r"--recursive|-[A-Za-z]*[rR][A-Za-z]*"], args):
         for target in args:
             path = os.path.realpath(os.path.join(cwd, expand(target)))
             if re.sub(r"/\*$", "", path) in {"", "/", os.path.realpath(expand("~"))}:
-                raise Denied("ルート・ホーム全体の再帰削除は許可していません。")
+                raise Denied("ルート・ホーム全体の再帰削除は許可していません。消す対象のフォルダを具体的なパスで指定してください。")
     if command in READERS:
         if command in PATTERN_FIRST:
             # -e の値はパターン。-e も -f（パターン・プログラムのファイル）もなければ、最初の位置引数がパターン・プログラム
@@ -512,7 +535,10 @@ def scan(text, cwd, *, reject_google_models=True, apply_common_rules=True):
                     names += EXPANSION.findall(live)
             # test は値を出力しない
             if argv[:1] not in (["test"], ["["], ["[["]) and any(map(secret_name, names)):
-                raise Denied("秘密値を持つ環境変数の明示展開は許可していません。")
+                raise Denied(
+                    '秘密値を持つ環境変数の明示展開は許可していません。設定の有無は test -n "$変数名" で確かめ、'
+                    "認証が必要な通信は gh など認証済みの CLI を使ってください。"
+                )
             if argv:
                 inspect(argv, cwd, reject_google_models, apply_common_rules)
             # 後続の相対パスを移動先で解決する（パイプ・バックグラウンドの cd と、存在しない移動先は親に及ばない）

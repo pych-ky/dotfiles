@@ -1,5 +1,21 @@
 {
   "model": "gemini-4-neon",
+  "modelProviderId": "copilot",
+  "effortLevel": "xhigh",
+  "defaultPermissionMode": "assisted",
+  "includeCoAuthoredBy": false,
+  "screenReader": true,
+  "statusLine": {
+    "command": "$HOME/.copilot/statusline.sh",
+    "padding": 0,
+    "refreshInterval": 10
+  },
+  "footer": {
+    "showDirectory": false,
+    "showBranch": false,
+    "showQuota": true,
+    "showYolo": true
+  },
   "hooks": {
     "UserPromptSubmit": [
       {
@@ -40,20 +56,5 @@
         "timeout": 15
       }
     ]
-  },
-  "statusLine": {
-    "command": "$HOME/.copilot/statusline.sh",
-    "padding": 0,
-    "refreshInterval": 10
-  },
-  "footer": {
-    "showDirectory": false,
-    "showBranch": false,
-    "showQuota": true,
-    "showYolo": true
-  },
-  "screenReader": true,
-  "includeCoAuthoredBy": false,
-  "modelProviderId": "copilot",
-  "effortLevel": "xhigh"
+  }
 }
