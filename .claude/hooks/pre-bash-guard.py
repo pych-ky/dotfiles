@@ -553,10 +553,20 @@ def scan(text, cwd, *, reject_google_models=True, apply_common_rules=True):
             argv, lives, redirect, piped = [], [], None, token == "|"
 
 
+def check_read(tool_input, cwd):
+    """読み取り・検索に指定されたパスを検査（指定したフォルダの中に混じるファイルは見ない）"""
+    paths = tool_input.get("paths")
+    for path in [tool_input.get("path"), *(paths if isinstance(paths, list) else [paths])]:
+        if credential_path(path, cwd):
+            raise Denied(CREDENTIAL_REASON)
+
+
 def main():
-    """Bash・Monitor 入力の検査と deny 出力"""
+    """Bash・Monitor と、GitHub Copilot CLI の読み取り（view）・検索（grep）の入力の検査と deny 出力"""
     try:
         event = json.load(sys.stdin)
+        if event["tool_name"] in {"Read", "Grep"}:
+            check_read(event["tool_input"], event.get("cwd") or os.getcwd())
         if event["tool_name"] not in {"Bash", "Monitor"}:
             return 0
         tool_input = event["tool_input"]

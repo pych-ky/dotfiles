@@ -27,7 +27,7 @@
     "PreToolUse": [
       {
         "type": "command",
-        "matcher": "Bash",
+        "matcher": "Bash|Read|Grep",
         "bash": "output=\"$(\"$HOME/.claude/hooks/pre-bash-guard.sh\")\" || exit 2; [ -z \"$output\" ] || printf '%s' \"$output\" | jq -ce '.hookSpecificOutput | select(.permissionDecision == \"deny\") | del(.hookEventName)' || exit 2"
       },
       {
