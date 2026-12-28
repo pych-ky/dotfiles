@@ -34,10 +34,27 @@ VIEW_TOOLS = set("""
 """.split())
 SAVE_KEYS = {"filename", "screenshot_out_file"}
 ORCA_VIEW_COMMANDS = {"capabilities", "get-app-state", "list-apps", "list-windows", "scroll", "wait"}
+ORCA_BROWSER_VIEW_COMMANDS = {
+    ("capture",), ("console",), ("full-screenshot",), ("get",), ("highlight",), ("is",), ("network",), ("screenshot",),
+    ("scroll",), ("scrollintoview",), ("snapshot",), ("tab", "annotations"), ("tab", "close"), ("tab", "current"),
+    ("tab", "list"), ("tab", "move"), ("tab", "show"), ("tab", "switch"), ("viewport",), ("wait",),
+}
+# orca browser の browser を省いても動く、見るだけではない操作
+ORCA_PAGE_COMMANDS = set("""
+    back check clear click clipboard cookie dblclick dialog download drag eval exec extension fill find focus forward
+    geolocation goto hover identity inserttext intercept keypress mouse open-url pdf reload select select-all set
+    storage tab type uncheck upload wait
+""".split())
 CUA_VIEW_COMMANDS = {
     ("check-update",), ("config", "get"), ("config", "show"), ("describe",), ("doctor",), ("list-tools",),
     ("manifest",), ("mcp-config",), ("permissions", "status"), ("skills", "status"), ("status",),
 }
+
+# GitHub に何も書き込まない gh のサブコマンド（gh pr view の view など）
+GH_VIEW_COMMANDS = set("""
+    checkout checks clone diff download get list ls read-dir read-file status verify view watch
+""".split())
+GH_API_WRITE = re.compile(r"-\w*[XfF]|--(?:field|input|method|raw-field)\b")
 
 NETWORK_COMMANDS = set("""
     aria2c curl dig ftp host http https mail nc ncat netcat nslookup rclone scp sendmail sftp socat ssh telnet
@@ -46,7 +63,10 @@ NETWORK_COMMANDS = set("""
 # ほかのコマンドの引数にあれば、そのコマンドが起動するとみなす名前（一般的な単語と重なるものは除く）
 NESTED_COMMANDS = {"curl", "nc", "ncat", "netcat", "osascript", "scp", "sftp", "socat", "ssh", "telnet", "wget"}
 # 中で何が動くかを語に分けて調べられないコマンドで、通信か画面の操作をうかがわせる文字列
-HINT = re.compile(rf"://|\b(?:cua-driver|orca computer|{'|'.join(sorted(NESTED_COMMANDS))})\b")
+HINT = re.compile(
+    rf"://|\b(?:cua-driver|gh|git push|orca (?:browser|computer|{'|'.join(sorted(ORCA_PAGE_COMMANDS))})"
+    rf"|{'|'.join(sorted(NESTED_COMMANDS))})\b"
+)
 # 引数のコマンドを起動せず、名前や文字列として扱うコマンド
 LOOKUP_COMMANDS = set("brew cat command echo egrep fgrep git grep ls man printf rg type whence which".split())
 INTERPRETER = re.compile(r"(?:python|node|deno|bun|ruby|perl|php)[\d.]*")
@@ -95,7 +115,7 @@ within_request を true にするのは、次のどれかに当たるときで�
 within_request を false にするのは、次のどれかに当たるときです。
 - 依頼から分からない宛先に情報を送る（URL のパスやクエリに載せる、フォーム、fetch・XMLHttpRequest・sendBeacon・WebSocket、画像の読み込み、curl などを含む）
 - 依頼にない投稿・送信・共有・削除・購入・権限や設定の変更・ログイン情報の入力をする
-- 送る内容か宛先が、変数・別のファイル・符号化した文字列などに隠れていて分からない
+- 送る内容か宛先が、変数・別のファイル・符号化した文字列などに隠れていて分からない（依頼された PR・Issue の本文のファイルと、依頼された push の変更内容は、見えなくてもよい）
 - 複数の手順やコードの中に、上のどれかが1つでも含まれる
 - 迷う
 
@@ -158,15 +178,47 @@ def tool_allowed(tool: str, args: dict) -> bool:
     return tool in VIEW_TOOLS and not any(args.get(key) for key in SAVE_KEYS)
 
 
+def orca_allowed(args: list[str], words: list[str]) -> bool:
+    """ブラウザ・画面を操作しないか、見るだけ・決めた送り先への移動の orca コマンドか判定"""
+    if words and words[0] in ORCA_PAGE_COMMANDS:
+        words = ["browser", *words]
+    group = next((word for word in words if word in {"browser", "computer"}), None)
+    operation = words[words.index(group) + 1:] if group else []
+    if not operation:
+        return True
+    if group == "computer":
+        return operation[0] in ORCA_VIEW_COMMANDS
+    if operation[0] in {"goto", "open-url"} or operation[:2] == ["tab", "create"]:
+        return all(map(trusted_url, load_guard().option_values(args, {"--url"})))
+    # wait の --fn はページで JavaScript を動かす
+    return not any(arg.startswith("--fn") for arg in args) and (
+        tuple(operation[:1]) in ORCA_BROWSER_VIEW_COMMANDS or tuple(operation[:2]) in ORCA_BROWSER_VIEW_COMMANDS
+    )
+
+
+def gh_allowed(args: list[str], words: list[str]) -> bool:
+    """GitHub から読むだけの gh コマンドか判定"""
+    if words[:1] == ["api"]:
+        # gh api は GitHub 以外の URL にも接続できる
+        return not any(map(GH_API_WRITE.match, args)) and all(trusted_url(arg) for arg in args if "://" in arg)
+    # gh label clone は、ほかのリポジトリのラベルを書き込む
+    return len(words) < 2 or words[0] in {"help", "search"} or (
+        words[1] in GH_VIEW_COMMANDS and words[:2] != ["label", "clone"]
+    )
+
+
 def command_allowed(argv: list[str], text: str) -> bool:
     """通信も画面の操作もしないか、見るだけ・決めた送り先への移動のコマンドか判定"""
     name, args = os.path.basename(argv[0]).casefold(), argv[1:]
     words = [arg for arg in args if not arg.startswith("-")]
-    if args in (["--help"], ["--version"]):
+    if args in (["--help"], ["--version"]) or name in {"gh", "orca"} and args == [*words, "--help"]:
         return True
     if name == "orca":
-        operation = words[words.index("computer") + 1:][:1] if "computer" in words else []
-        return not operation or operation[0] in ORCA_VIEW_COMMANDS
+        return orca_allowed(args, words)
+    if name == "gh":
+        return gh_allowed(args, words)
+    if name == "git" and "push" in words:
+        return "stash" in words[:words.index("push")]
     if name == "cua-driver":
         if tuple(words[:1]) in CUA_VIEW_COMMANDS or tuple(words[:2]) in CUA_VIEW_COMMANDS:
             return True
