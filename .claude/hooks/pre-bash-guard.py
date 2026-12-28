@@ -554,11 +554,15 @@ def scan(text, cwd, *, reject_google_models=True, apply_common_rules=True):
 
 
 def check_read(tool_input, cwd):
-    """読み取り・検索に指定されたパスを検査（指定したフォルダの中に混じるファイルは見ない）"""
+    """読み取り・検索に指定されたパスと検索の glob を検査（指定したフォルダの中に混じるファイルは見ない）"""
     paths = tool_input.get("paths")
     for path in [tool_input.get("path"), *(paths if isinstance(paths, list) else [paths])]:
         if credential_path(path, cwd):
             raise Denied(CREDENTIAL_REASON)
+    # ! で始まる glob は除外指定。作業フォルダの名前で通常の glob を止めないよう、glob だけで判定する
+    glob = tool_input.get("glob") or ""
+    if not glob.startswith("!") and credential_path(glob, "/"):
+        raise Denied(CREDENTIAL_REASON)
 
 
 def main():
