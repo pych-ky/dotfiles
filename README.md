@@ -22,8 +22,10 @@ macOS 設定の一部は再ログイン後に反映される。
 ### macOS のシステム設定
 
 - システム設定 > プライバシーとセキュリティ
-  - 必要なアプリにフルディスクアクセス・アクセシビリティ・入力監視を許可
+  - `./scripts/setup-privacy-permissions.sh` を `ok` になるまで繰り返し、`add` と表示されたアプリを許可し、`remove` と表示されたアプリの許可を外す
   - ログイン項目の登録にはオートメーションで System Events を許可
+- システム設定 > 一般 > 共有
+  - 遠隔操作に Orca だけを使う場合は、初回セットアップ時に「リモートログイン」がオフであることを確認
 - システム設定 > 一般 > ログイン項目と拡張機能
   - 「ログイン時に開く」: Stats の登録を確認
   - 「アプリのバックグラウンドでのアクティビティ」: Karabiner・Logi Options+・Logitech Inc をオン
@@ -77,6 +79,25 @@ defaults write ZoomChat AS -dict-add lastsharerect '1149,0,2290,1345'
    - 機種定義が必要なら、[Keychron 公式配布](https://www.keychron.com/pages/firmware-and-json-files-of-the-keychron-qmk-k-pro-and-k-max-series-keyboards)の K8 Pro ANSI RGB v1.7 を使う
 3. Karabiner の Keychron 機器設定で Simple Modifications を空にする
 4. 左 Ctrl 位置でのコピー、かな・英数、F13、Fn 音量操作を確認する
+
+### AI サービスで会話やコードの学習利用をオフにする
+
+サービス側の設定は `bootstrap.sh` では変わらない。アカウントや契約を追加・変更したときは、アカウントとワークスペースごとに確認する。
+
+- OpenCode Console の「設定 > プライバシー > トレーニング」で、リクエストデータを学習に使うエンドポイントの許可を有料・無料ともにオフにする
+  - Go では無料モデルにも有料エンドポイントの設定が適用される
+- ChatGPT・Codex は ChatGPT の「設定 > データコントロール > モデル改善に協力する」をオフにする
+  - 音声録音・動画の提供や Daybreak Blue のモデル改善の項目があれば、それぞれオフにする
+  - 個人アカウントで回答の評価を送ると、モデル改善がオフでも会話全体が学習に使われることがある
+- OpenAI API は OpenAI Platform で組織ごとに「Settings > Organization > Data controls > Sharing」を開く
+  - フィードバック、評価・ファインチューニング、API の入出力の 3 項目をすべて `Disabled` にする
+- Claude・Claude Code の個人プランは Claude の「Settings > Privacy > Help Improve our AI models」をオフにする
+- Gemini は「設定 > Gemini の履歴 > 生成 AI モデルのトレーニングに協力する」を開く
+  - 「チャットの内容（テキストや添付ファイルを含む）」と「音声、Gemini Live の動画と画面共有」のチェックを両方外す。履歴の保存は別に設定できる
+- Antigravity CLI は `agy` で `/settings` を開き、「Enable Telemetry」を `off` にする
+- GitHub Copilot の個人プランは GitHub のプロフィール画像から「Copilot settings」を開き、「Allow GitHub to use my data for AI model training」を `Disabled` にする
+
+組織で管理されていて項目が表示されない場合や変更できない場合は、画面の説明や契約で学習対象外かどうかを確認する。
 
 ### Claude Code のブラウザ連携
 

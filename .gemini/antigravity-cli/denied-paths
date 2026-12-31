@@ -2,8 +2,11 @@
 .aws/credentials
 .aws/login
 .aws/sso
+.azure
 .bash_history
 .bash_sessions
+.bundle/config
+.cargo/credentials.toml
 .claude.json
 .claude.json.backup
 .claude/.credentials.json
@@ -12,8 +15,12 @@
 .codex/.credentials.json
 .codex/auth.json
 .codex/shell_snapshots
+.composer/auth.json
 .config/gcloud
 .config/gh/hosts.yml
+.config/helm/registry/config.json
+.config/helm/repositories.yaml
+.curlrc
 .docker/config.json
 .gemini/antigravity-cli/mcp_oauth_tokens.json
 .gemini/antigravity/mcp_oauth_tokens.json
@@ -24,12 +31,22 @@
 .hermes
 .kube/config
 .local/share/fish/fish_history
+.local/share/uv/credentials
 .netrc
+.ocm.json
+.pg_service.conf
 .pgpass
+.pypirc
 .ssh
+.terraform.d/credentials.tfrc.json
+.terraformrc
 .vault-token
+.wgetrc
 .zsh_history
 .zsh_sessions
+Library/Application Support/Google/Chrome
+Library/Application Support/Microsoft Edge
+Library/Application Support/Slack
 Library/Application Support/orca/codex-accounts
 Library/Application Support/orca/codex-runtime-home
 Library/Application Support/orca/orca-runtime.json

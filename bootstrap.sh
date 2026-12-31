@@ -168,10 +168,13 @@ APPLESCRIPT
     return 0
   }
 
-  # サービス常駐アプリはログイン項目から外す
-  run_and_record \
-    'remove login item: logioptionsplus.app' \
-    osascript - /Applications/logioptionsplus.app logioptionsplus.app <<'APPLESCRIPT'
+  # logioptionsplus.app はサービスが常駐するためログイン項目から外す
+  for login_item_app in \
+    /Applications/Granola.app \
+    /Applications/logioptionsplus.app; do
+    run_and_record \
+      "remove login item: ${login_item_app##*/}" \
+      osascript - "$login_item_app" "${login_item_app##*/}" <<'APPLESCRIPT'
 -- 対象アプリのログイン項目を削除
 on run argv
   set targetPath to item 1 of argv
@@ -188,13 +191,10 @@ on run argv
   if removedItem then return "changed: removed login item: " & item 2 of argv
 end run
 APPLESCRIPT
+  done
 
-  for login_item_app in \
-    "/Applications/Aqua Voice.app" \
-    /Applications/Maccy.app \
-    /Applications/noTunes.app \
-    /Applications/Raycast.app \
-    /Applications/Rectangle.app; do
+  while IFS= read -r login_item_app; do
+    login_item_app="/Applications/$login_item_app.app"
     if [[ ! -d "$login_item_app" ]]; then
       record_skip "add login item: ${login_item_app##*/} (application is missing)"
       continue
@@ -215,7 +215,7 @@ on run argv
   return "changed: added login item: " & item 2 of argv
 end run
 APPLESCRIPT
-  done
+  done <"$repo_dir/macos/background-apps.txt"
 }
 
 # 未導入の Zsh プラグインを取得
@@ -323,6 +323,10 @@ setup_private_overlay
 
 step 'Login items'
 setup_login_items
+run_setup 'Background apps' "$repo_dir/scripts/setup-background-apps.sh"
+
+step 'App permissions'
+run_setup 'App permissions' "$repo_dir/scripts/setup-privacy-permissions.sh"
 
 finish_step
 printf '\n==> Summary\n'

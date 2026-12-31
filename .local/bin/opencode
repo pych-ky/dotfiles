@@ -1,0 +1,12 @@
+#!/bin/bash
+# 共通設定とサンドボックスを指定して OpenCode を起動
+
+# Orca の通知用ディレクトリだけを指定すると、共通の設定とガードが読み込まれない
+if [[ -n "${ORCA_OPENCODE_CONFIG_DIR:-}" && "${OPENCODE_CONFIG_DIR:-}" == "$ORCA_OPENCODE_CONFIG_DIR" ]]; then
+  export OPENCODE_CONFIG_DIR="$HOME/.config/opencode"
+fi
+
+# --standalone と ACP でもプロジェクトの設定で保護を上書きさせない
+export OPENCODE_DISABLE_PROJECT_CONFIG=1
+export SHELL="$HOME/.config/opencode/plugins/dotfiles/bash"
+exec /opt/homebrew/bin/opencode "$@"

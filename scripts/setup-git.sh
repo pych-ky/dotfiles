@@ -6,7 +6,7 @@ set -euo pipefail
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 while read -r key value; do
-  git config --global --replace-all "$key" "$value"
+  git config set --global --all "$key" "$value"
 done <<'SETTINGS'
 branch.autoSetupMerge simple
 core.untrackedCache true
@@ -22,15 +22,14 @@ user.useConfigOnly true
 SETTINGS
 
 # 空設定で継承 helper を無効化
-git config --global --replace-all 'credential.https://github.com.helper' ''
-git config --global --add \
+git config set --global --all 'credential.https://github.com.helper' ''
+git config set --global --append \
   'credential.https://github.com.helper' '!gh auth git-credential'
-git config --global --replace-all 'credential.https://github.com.useHttpPath' true
+git config set --global --all 'credential.https://github.com.useHttpPath' true
 
 # 組織別の includeIf・helper はローカルで上書き
-if ! git config --global --get-all include.path 2>/dev/null |
-  grep -xF \~/.gitconfig.local >/dev/null; then
-  git config --global --add include.path \~/.gitconfig.local
+if ! git config get --global --fixed-value --value='~/.gitconfig.local' include.path >/dev/null 2>&1; then
+  git config set --global --append include.path \~/.gitconfig.local
 fi
 
 # dispatch は同じ場所の検査フックを呼ぶ
@@ -43,7 +42,7 @@ for hook in pre-commit prepare-commit-msg commit-msg post-commit pre-push \
   post-checkout post-merge pre-rebase post-rewrite pre-merge-commit; do
   ln -sfh "$repo_dir/git-hooks/dispatch" "$hooks_dir/$hook"
 done
-git config --global --replace-all core.hooksPath "$hooks_dir"
+git config set --global --all core.hooksPath "$hooks_dir"
 
 # LFS フックは dispatch に任せ、フィルタだけ導入
 git lfs install --skip-repo >/dev/null

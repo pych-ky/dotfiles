@@ -6,6 +6,7 @@
 
 tap "docker/tap"
 tap "stablyai/orca"
+tap "stuible/tap"
 
 ## CLI
 
@@ -55,6 +56,7 @@ brew "shfmt"
 
 cask "antigravity-cli"
 cask "copilot-cli"
+brew "opencode"
 brew "playwright-mcp"
 cask "docker/tap/sbx", trusted: true
 
@@ -106,6 +108,10 @@ cask "raycast"
 
 cask "notunes"
 cask "stats"
+
+### メニューバー
+
+cask "stuible/tap/disbar", trusted: true
 
 ### アンインストール
 

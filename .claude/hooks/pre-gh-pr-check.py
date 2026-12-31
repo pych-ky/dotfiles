@@ -96,7 +96,8 @@ def post_action(argv: list[str]) -> tuple[str, int, bool] | None:
         pos = skip_options(argv, 2)
         if pos < len(argv) and argv[pos] in GH_POST_ACTIONS[argv[1]]:
             return f"gh {argv[1]} {argv[pos]}", 2, False
-    if name == "orca":
+    # "${ORCA_CLI_COMMAND:-orca}" や "$ORCA" のように、変数で指定した名前も含める
+    if name == "orca" or argv[0].startswith("$"):
         pos = skip_options(argv, 1)
         if pos < len(argv) and argv[pos] == "linear":
             sub_pos = skip_options(argv, pos + 1)
@@ -256,7 +257,7 @@ def find_violation(payload: dict[str, Any], *, antigravity: bool) -> str | None:
         return None
     command, initial_cwd = extracted
     # gh も orca も含まない大多数のコマンドはエンジンを読み込まずに通す
-    if "gh" not in command and "orca" not in command:
+    if "gh" not in command and "orca" not in command.lower():
         return None
     return check_invocations(parse_gh_pr_invocations(command, initial_cwd))
 

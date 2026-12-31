@@ -31,13 +31,14 @@ default_permissions = "保護付きフルアクセス"
 
 # 旧 sandbox_mode / [sandbox_workspace_write] とは併用しない
 [permissions."保護付きフルアクセス"]
-description = "CLI の内部認証を許可し、shell 履歴・snapshot 等を保護"
+description = "CLI の内部認証を許可し、認証情報・shell 履歴・snapshot 等を保護"
 
 [permissions."保護付きフルアクセス".filesystem]
 ":root"                                         = "write"
 "~/.codex/plugins/cache/openai-bundled/browser" = "read"  # Browser RPC の改変防止
 
 # .claude.json・Codex の auth.json は内部利用のため deny 対象外。直接取得は共通規約と実行前ガードで禁止
+# Keychains・gh/hosts.yml・.docker/config.json・.npmrc・orca-runtime.json は日常 CLI の動作に必要なため deny 対象外
 
 ### エージェントの認証情報・snapshot
 
@@ -55,6 +56,92 @@ description = "CLI の内部認証を許可し、shell 履歴・snapshot 等を�
 "~/.gemini/antigravity/mcp_oauth_tokens.json"     = "deny"
 "~/.gemini/mcp-oauth-tokens.json"                 = "deny"
 "~/.gemini/oauth_creds.json"                      = "deny"
+
+# ~/.hermes 全体を拒否すると hermes が起動しないため、認証情報を含むファイル・フォルダに絞る
+"~/.hermes/.anthropic_oauth.json*"      = "deny"
+"~/.hermes/.env*"                       = "deny"
+"~/.hermes/auth.json*"                  = "deny"
+"~/.hermes/auth.lock*"                  = "deny"
+"~/.hermes/auth/google_oauth.json*"     = "deny"
+"~/.hermes/backups/config"              = "deny"
+"~/.hermes/browser-profile"             = "deny"
+"~/.hermes/browser-profiles"            = "deny"
+"~/.hermes/browser_profiles"            = "deny"
+"~/.hermes/cache/bws_cache.enc.json*"   = "deny"
+"~/.hermes/cache/bws_cache.json*"       = "deny"
+"~/.hermes/config.yaml*"                = "deny"
+"~/.hermes/mcp-tokens"                  = "deny"
+"~/.hermes/profiles"                    = "deny"
+"~/.hermes/state-snapshots"             = "deny"
+"~/.hermes/vault"                       = "deny"
+"~/.hermes/webhook_subscriptions.json*" = "deny"
+
+### クラウド・開発ツールの認証情報
+
+"~/.aws/cli"                           = "deny"
+"~/.aws/credentials"                   = "deny"
+"~/.aws/login"                         = "deny"
+"~/.aws/sso"                           = "deny"
+"~/.azure"                             = "deny"
+"~/.bundle/config"                     = "deny"
+"~/.cargo/credentials.toml"            = "deny"
+"~/.composer/auth.json"                = "deny"
+"~/.config/gcloud"                     = "deny"
+"~/.config/helm/registry/config.json"  = "deny"
+"~/.config/helm/repositories.yaml"     = "deny"
+"~/.curlrc"                            = "deny"
+"~/.git-credentials"                   = "deny"
+"~/.gnupg"                             = "deny"
+"~/.kube/config"                       = "deny"
+"~/.local/share/uv/credentials"        = "deny"
+"~/.netrc"                             = "deny"
+"~/.ocm.json"                          = "deny"
+"~/.pg_service.conf"                   = "deny"
+"~/.pgpass"                            = "deny"
+"~/.pypirc"                            = "deny"
+"~/.ssh"                               = "deny"
+"~/.terraform.d/credentials.tfrc.json" = "deny"
+"~/.terraformrc"                       = "deny"
+"~/.vault-token"                       = "deny"
+"~/.wgetrc"                            = "deny"
+
+### ブラウザ・チャットの認証データ
+
+# Browser Use の拡張確認が Local State・Preferences・Extensions を読むため、プロファイル配下の認証データに絞る
+"~/Library/Application Support/Google/Chrome/*/Account Web Data*"      = "deny"
+"~/Library/Application Support/Google/Chrome/*/Cookies*"               = "deny"
+"~/Library/Application Support/Google/Chrome/*/Device Bound Sessions*" = "deny"
+"~/Library/Application Support/Google/Chrome/*/Extension Cookies*"     = "deny"
+"~/Library/Application Support/Google/Chrome/*/IndexedDB"              = "deny"
+"~/Library/Application Support/Google/Chrome/*/Local Storage"          = "deny"
+"~/Library/Application Support/Google/Chrome/*/Login Data*"            = "deny"
+"~/Library/Application Support/Google/Chrome/*/Safe Browsing Cookies*" = "deny"
+"~/Library/Application Support/Google/Chrome/*/Session Storage"        = "deny"
+"~/Library/Application Support/Google/Chrome/*/Sessions"               = "deny"
+"~/Library/Application Support/Google/Chrome/*/Sessions_Encrypted"     = "deny"
+"~/Library/Application Support/Google/Chrome/*/Trust Tokens*"          = "deny"
+"~/Library/Application Support/Google/Chrome/*/Web Data*"              = "deny"
+"~/Library/Application Support/Google/Chrome/*/WebStorage"             = "deny"
+"~/Library/Application Support/Google/Chrome/*/trusted_vault.pb"       = "deny"
+
+"~/Library/Application Support/Microsoft Edge/*/Cookies*"                              = "deny"
+"~/Library/Application Support/Microsoft Edge/*/Device Bound Sessions*"                = "deny"
+"~/Library/Application Support/Microsoft Edge/*/EdgePushStorageWithConnectTokenAndKey" = "deny"
+"~/Library/Application Support/Microsoft Edge/*/EdgeSessions"                          = "deny"
+"~/Library/Application Support/Microsoft Edge/*/Extension Cookies*"                    = "deny"
+"~/Library/Application Support/Microsoft Edge/*/IndexedDB"                             = "deny"
+"~/Library/Application Support/Microsoft Edge/*/Local Storage"                         = "deny"
+"~/Library/Application Support/Microsoft Edge/*/Login Data*"                           = "deny"
+"~/Library/Application Support/Microsoft Edge/*/Safe Browsing Cookies*"                = "deny"
+"~/Library/Application Support/Microsoft Edge/*/Session Storage"                       = "deny"
+"~/Library/Application Support/Microsoft Edge/*/Sessions"                              = "deny"
+"~/Library/Application Support/Microsoft Edge/*/Sessions_Encrypted"                    = "deny"
+"~/Library/Application Support/Microsoft Edge/*/Trust Tokens*"                         = "deny"
+"~/Library/Application Support/Microsoft Edge/*/Vpn Tokens*"                           = "deny"
+"~/Library/Application Support/Microsoft Edge/*/Web Data*"                             = "deny"
+"~/Library/Application Support/Microsoft Edge/*/WebStorage"                            = "deny"
+
+"~/Library/Application Support/Slack" = "deny"
 
 ### シェル履歴
 
@@ -107,6 +194,12 @@ hooks              = true
 memories           = true
 prevent_idle_sleep = true
 shell_snapshot     = false  # shell 状態・環境変数の平文保存を避ける
+
+[feedback]
+enabled = false
+
+[analytics]
+enabled = false
 
 
 ## 実行前ガード
