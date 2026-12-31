@@ -15,8 +15,13 @@ DEFAULT_BRANCHES = frozenset({"main", "master"})
 GENERATED_SUBJECT_RE = re.compile(r'Merge |Revert "|Reapply "|(?:fixup|squash|amend)! ')
 GENERATED_BRANCH_RE = re.compile(r"dependabot/")
 AI_COAUTHOR_RE = re.compile(
-    r"^co-authored-by:[^\n]*(?:\b(?:claude|codex|chatgpt|copilot|gemini|antigravity|cursor|devin)\b|@(?:anthropic|openai)\.com\b)",
+    r"^[ \t]*co-authored-by[ \t]*:[^\n]*"
+    r"(?:\b(?:claude|codex|chatgpt|copilot|gemini|antigravity|cursor|devin|opencode)\b|@(?:anthropic|openai)\.com\b)",
     re.IGNORECASE | re.MULTILINE,
+)
+GITHUB_RE = re.compile(
+    r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([\w.-]+/[\w.-]+?)(?:\.git)?/?",
+    re.IGNORECASE | re.ASCII,
 )
 REMOTE_RE = re.compile(
     r"(?:[A-Za-z][A-Za-z0-9+.-]*://(?:[^@/\s]+@)?[^/:\s]+(?::\d+)?/|(?:[^@/\s]+@)?[^/:\s]+:)(?P<owner>[^/\s]+)/[^\s]+"
@@ -45,10 +50,40 @@ def remote_owner(url: str) -> str | None:
     return match["owner"].lower() if match else None
 
 
+def remote_urls() -> set[str]:
+    """取得先と送信先を合わせた URL の集合"""
+    return {parts[1] for line in git("remote", "-v").splitlines() if len(parts := line.split()) >= 2}
+
+
 def user_owned() -> bool:
     """すべての接続先の持ち主が本人と判定できたリポジトリか"""
-    urls = {parts[1] for line in git("remote", "-v").splitlines() if len(parts := line.split()) >= 2}
+    urls = remote_urls()
     return bool(urls) and all(remote_owner(url) == OWNER for url in urls)
+
+
+def ai_coauthor_allowed() -> bool:
+    """特例が有効で、すべての接続先が本人所有の非公開リポジトリか"""
+    flag = Path.home() / ".local/state/dotfiles/allow-ai-coauthor"
+    if not flag.is_file():
+        return False
+    repos = set()
+    for url in remote_urls():
+        match = GITHUB_RE.fullmatch(url)
+        if not match or remote_owner(url) != OWNER:
+            return False
+        repos.add(match[1].lower())
+    for repo in repos:
+        try:
+            result = subprocess.run(
+                ["gh", "api", f"repos/{repo}", "--hostname", "github.com", "--jq", "[.full_name, .visibility] | @tsv"],
+                capture_output=True, text=True, timeout=10,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        if result.returncode or result.stdout.strip().lower() != f"{repo}\tprivate":
+            return False
+    # GitHub への問い合わせ中にゴールドを検知した場合も終了する
+    return bool(repos) and flag.is_file()
 
 
 def authored_by_user() -> bool:
@@ -80,14 +115,10 @@ def check_commit_msg(msg_file: Path) -> list[str]:
             "  個人リポジトリの件名は「feat: 説明」のように種類で始めます"
             "（feat・fix・docs・refactor・perf・test・build・ci・style・chore・revert）。"
         )
-    if (
-        AI_COAUTHOR_RE.search("\n".join(lines))
-        and authored_by_user()
-        and not ((Path.home() / ".local/state/dotfiles/allow-ai-coauthor").is_file() and user_owned())
-    ):
+    if AI_COAUTHOR_RE.search("\n".join(lines)) and authored_by_user() and not ai_coauthor_allowed():
         errors.append(
             "本人が作者のコミットに AI 名義の Co-authored-by があります。\n"
-            "  その行を削除してからコミットしてください。"
+            "  本人所有の非公開リポジトリと確認でき、ゴールド獲得前の特例が有効な場合に限ります。それ以外は共著行を削除してください。"
         )
     return errors
 
