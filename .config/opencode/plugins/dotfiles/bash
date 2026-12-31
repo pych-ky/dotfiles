@@ -1,0 +1,77 @@
+#!/opt/homebrew/bin/python3.14 -I
+"""OpenCode のシェルと子プロセスの読み書きを macOS で制限する。"""
+
+import fnmatch
+import json
+import os
+import re
+import sys
+import tomllib
+from pathlib import Path
+
+repo = Path(__file__).resolve().parents[4]
+home = Path.home().resolve()
+# サーバー起動直後は実行前フックがまだ登録されていないことがある
+if not os.environ.get("OPENCODE_WORKSPACE"):
+    sys.exit("OpenCode guard unavailable. Wait for the project to load and retry.")
+workspace = Path(os.environ.pop("OPENCODE_WORKSPACE")).resolve()
+os.environ["SHELL"] = "/bin/bash"
+data = Path(os.environ.get("XDG_DATA_HOME", home / ".local/share"), "opencode").resolve()
+settings = json.loads((repo / "etc/claude-code/settings.json").read_text())
+
+
+def read_rules():
+    """Claude Code の Read 拒否をホームの外でも使える規則に変換"""
+    rules = set()
+    for entry in settings["permissions"]["deny"]:
+        if not (match := re.fullmatch(r"Read\((.+)\)", entry)):
+            continue
+        glob = match[1]
+        if glob.startswith("~/"):
+            glob = glob[1:]
+        elif glob.startswith("./"):
+            glob = "/**" + glob[1:]
+        elif glob.startswith("//"):
+            glob = glob[1:]
+        else:
+            raise ValueError(entry)
+        pattern = re.sub(r"\*\*/|\*\*|\*|[.^$+?()\[\]{}|\\]", lambda m: {
+            "**/": "(.*/)?", "**": ".*", "*": "[^/]*",
+        }.get(m[0], "\\" + m[0]), glob)
+        rules.add(f'(regex #"{pattern}(/|$)")')
+    return " ".join(sorted(rules))
+
+
+# .pem の読み取り拒否から HTTPS に必要な公開 CA 証明書だけを除く
+certificates = "\n".join(
+    f"(allow file-read-data (literal {json.dumps(path)}))"
+    for path in settings["sandbox"]["filesystem"]["allowRead"] if path.endswith("/cert.pem")
+)
+profile = """(version 1)
+(allow default)
+(deny file-write*)
+(allow file-write* (literal "/dev/null") (subpath (param "TMP")))
+"""
+if workspace != home and workspace != Path("/"):
+    profile += '(allow file-write* (subpath (param "WORKSPACE")))\n'
+profile += f"""
+(deny file-read-data file-write* {read_rules()}
+  (subpath (param "DATA")) (regex #"/opencode/service\\.json$")
+  (regex #"/\\.(npmrc|yarnrc\\.yml|bunfig\\.toml)$"))
+{certificates}
+(deny file-write* (subpath (param "GUARD")) (subpath (param "HOOKS"))
+  (regex #"/\\.config/opencode/"))
+(deny mach-lookup (global-name "com.apple.securityd") (global-name "com.apple.SecurityServer"))
+"""
+
+filters = tomllib.loads((repo / "etc/codex/config.toml").read_text())["shell_environment_policy"]["filters"]
+for name in list(os.environ):
+    if any(fnmatch.fnmatchcase(name.upper(), key) for key in filters) or name in {"BASH_ENV", "ENV"}:
+        del os.environ[name]
+
+os.execv("/usr/bin/sandbox-exec", [
+    "sandbox-exec", "-D", f"WORKSPACE={workspace}", "-D", f"DATA={data}",
+    "-D", f"GUARD={Path(__file__).resolve().parent}", "-D", f"HOOKS={repo}/.claude/hooks",
+    "-D", "TMP=" + os.path.realpath(os.environ.get("TMPDIR", "/tmp")),
+    "-p", profile, "/bin/bash", "--noprofile", "--norc", *sys.argv[1:],
+])

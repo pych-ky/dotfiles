@@ -71,8 +71,10 @@ HINT = re.compile(
 LOOKUP_COMMANDS = set("brew cat command echo egrep fgrep git grep ls man printf rg type whence which".split())
 INTERPRETER = re.compile(r"(?:python|node|deno|bun|ruby|perl|php)[\d.]*")
 INLINE_CODE = re.compile(r"-|-\w*[cep]|--eval|--print|eval")
+# 通信するライブラリと、文字列の先頭か区切りの後ろに書いた通信コマンドの起動（system("curl …") など）
 NETWORK_CODE = re.compile(
-    r"aiohttp|\bfetch\s*\(|ftplib|http\.client|httpx|https?\.(?:get|request)|LWP|Net::HTTP|net\.connect"
+    rf"[\"'`|;&]\s*(?:{'|'.join(sorted(NESTED_COMMANDS))})\b"
+    r"|aiohttp|\bfetch\s*\(|ftplib|http\.client|httpx|https?\.(?:get|request)|LWP|Net::HTTP|net\.connect"
     r"|requests\.|smtplib|\bsocket\b|urllib|urlopen|WebSocket|XMLHttpRequest"
 )
 
@@ -185,7 +187,8 @@ def orca_allowed(args: list[str], words: list[str]) -> bool:
     group = next((word for word in words if word in {"browser", "computer"}), None)
     operation = words[words.index(group) + 1:] if group else []
     if not operation:
-        return True
+        # サブコマンドの前にオプションがあると、その値と操作の名前を区別できない
+        return not (args and args[0].startswith("-") and ORCA_PAGE_COMMANDS.intersection(words))
     if group == "computer":
         return operation[0] in ORCA_VIEW_COMMANDS
     if operation[0] in {"goto", "open-url"} or operation[:2] == ["tab", "create"]:
@@ -236,11 +239,13 @@ def command_allowed(argv: list[str], text: str) -> bool:
         return not any(":" in arg or arg == "s_client" for arg in args)
     if name in NETWORK_COMMANDS | {"osascript"}:
         return False
-    if INTERPRETER.fullmatch(name) and (not words or any(map(INLINE_CODE.fullmatch, args))):
+    if name in {"awk", "gawk", "mawk", "nawk"} or (
+        INTERPRETER.fullmatch(name) and (not words or any(map(INLINE_CODE.fullmatch, args)))
+    ):
         return not NETWORK_CODE.search(text)
-    # 標準入力のコードを動かすシェルと、名前が実行時に決まるコマンド
+    # 標準入力のコードを動かすシェルと、名前が実行時に決まるコマンド（"${ORCA_CLI_COMMAND:-orca}" など）
     if name in {"bash", "dash", "ksh", "sh", "zsh"} and not words or argv[0][:1] in {"$", "`"}:
-        return not HINT.search(text)
+        return orca_allowed(args, words) and not HINT.search(text)
     return name in LOOKUP_COMMANDS or not NESTED_COMMANDS & {os.path.basename(arg) for arg in args}
 
 

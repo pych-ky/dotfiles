@@ -108,9 +108,14 @@ set_desktop_arrangement grid
 
 defaults write com.apple.controlcenter "NSStatusItem Visible Sound" -bool true
 
+## Spotlight
+
+# 「Appleの検索機能の改善に協力」をオフにする
+defaults write com.apple.assistant.support "Search Queries Data Sharing Status" -int 2
+
 ## Maccy
 
-defaults write org.p0deje.Maccy historySize -int 999
+defaults write org.p0deje.Maccy historySize -int 100
 
 ## Rectangle
 

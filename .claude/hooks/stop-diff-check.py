@@ -345,7 +345,7 @@ def turn_commit_files(
     """基準の HEAD 以降のコミットが変えたファイルを、利用者がその回に作ったもの（追加したか）とそれ以外、改名の移動元に分類"""
     if git(repo_root, "merge-base", "--is-ancestor", base_oid, "HEAD") is None:
         return None
-    email = (git(repo_root, "config", "--get", "user.email") or "").strip().lower()
+    email = (git(repo_root, "config", "get", "user.email") or "").strip().lower()
     log = git(
         repo_root,
         "log", "--first-parent", "--diff-merges=first-parent", "--name-status", "--format=%x01%ce %ct %P", f"{base_oid}..HEAD",
@@ -491,7 +491,7 @@ def analyze_repo_turn_diff(
     head_paths = [path for path in tracked if path in other_commit_files] if commits else tracked
     diff_map = read_diff(repo_root, current_head or EMPTY_TREE_OID, head_paths)
     diff_map |= read_diff(repo_root, base_oid, [path for path in tracked if path not in head_paths])
-    origin = (git(repo_root, "config", "--get", "remote.origin.url") or "").strip()
+    origin = (git(repo_root, "config", "get", "remote.origin.url") or "").strip()
     personal = bool(re.search(r"github\.com[:/]pych-ky(?:/|\.git$|$)", origin, re.IGNORECASE))
     moved_paths = moved_new_files(repo_root, status_entries, baseline_dirty)
     file_hunks = baseline["file_hunks"]

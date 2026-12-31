@@ -117,7 +117,8 @@ fi
 # 配置元とその worktree、同じリポジトリの別の clone にだけ追加の検査を適用
 is_dotfiles() {
   [[ "$(git rev-parse --git-common-dir)" -ef "$(dirname "$(readlink -f "$0")")/../.git" ]] ||
-    git config --name-only --get-regexp '^remote\..*\.url$' '(^|[/@])github\.com[:/]pych-ky/dotfiles(\.git)?/?$' >/dev/null
+    git config get --all --name-only --regexp \
+      --value='(^|[/@])github\.com[:/]pych-ky/dotfiles(\.git)?/?$' '^remote\..*\.url$' >/dev/null
 }
 
 if is_dotfiles; then

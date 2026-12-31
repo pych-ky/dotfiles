@@ -3,8 +3,10 @@
   "cleanupPeriodDays": 90,
   "env": {
     "CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR": "1",
+    "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY": "1",
     "CLAUDE_CODE_SUBAGENT_MODEL": "claude-opus-5-6",
     "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
+    "DISABLE_FEEDBACK_COMMAND": "1",
     "GIT_TERMINAL_PROMPT": "0",
     "PLAYWRIGHT_MCP_OUTPUT_DIR": "/private/tmp/playwright-mcp",
     "PLAYWRIGHT_MCP_OUTPUT_MAX_SIZE": "52428800"
@@ -235,11 +237,45 @@
       "Read(~/.hermes/vault/**)",
       "Read(~/.hermes/webhook_subscriptions.json*)",
       "Read(~/.kube/**)",
+      "Read(~/Library/Application Support/Google/Chrome/*/Account Web Data*)",
+      "Read(~/Library/Application Support/Google/Chrome/*/Cookies*)",
+      "Read(~/Library/Application Support/Google/Chrome/*/Device Bound Sessions*)",
+      "Read(~/Library/Application Support/Google/Chrome/*/Extension Cookies*)",
+      "Read(~/Library/Application Support/Google/Chrome/*/IndexedDB/**)",
+      "Read(~/Library/Application Support/Google/Chrome/*/Local Storage/**)",
+      "Read(~/Library/Application Support/Google/Chrome/*/Login Data*)",
+      "Read(~/Library/Application Support/Google/Chrome/*/Safe Browsing Cookies*)",
+      "Read(~/Library/Application Support/Google/Chrome/*/Session Storage/**)",
+      "Read(~/Library/Application Support/Google/Chrome/*/Sessions/**)",
+      "Read(~/Library/Application Support/Google/Chrome/*/Sessions_Encrypted/**)",
+      "Read(~/Library/Application Support/Google/Chrome/*/Trust Tokens*)",
+      "Read(~/Library/Application Support/Google/Chrome/*/Web Data*)",
+      "Read(~/Library/Application Support/Google/Chrome/*/WebStorage/**)",
+      "Read(~/Library/Application Support/Google/Chrome/*/trusted_vault.pb)",
+      "Read(~/Library/Application Support/Microsoft Edge/*/Cookies*)",
+      "Read(~/Library/Application Support/Microsoft Edge/*/Device Bound Sessions*)",
+      "Read(~/Library/Application Support/Microsoft Edge/*/EdgePushStorageWithConnectTokenAndKey/**)",
+      "Read(~/Library/Application Support/Microsoft Edge/*/EdgeSessions/**)",
+      "Read(~/Library/Application Support/Microsoft Edge/*/Extension Cookies*)",
+      "Read(~/Library/Application Support/Microsoft Edge/*/IndexedDB/**)",
+      "Read(~/Library/Application Support/Microsoft Edge/*/Local Storage/**)",
+      "Read(~/Library/Application Support/Microsoft Edge/*/Login Data*)",
+      "Read(~/Library/Application Support/Microsoft Edge/*/Safe Browsing Cookies*)",
+      "Read(~/Library/Application Support/Microsoft Edge/*/Session Storage/**)",
+      "Read(~/Library/Application Support/Microsoft Edge/*/Sessions/**)",
+      "Read(~/Library/Application Support/Microsoft Edge/*/Sessions_Encrypted/**)",
+      "Read(~/Library/Application Support/Microsoft Edge/*/Trust Tokens*)",
+      "Read(~/Library/Application Support/Microsoft Edge/*/Vpn Tokens*)",
+      "Read(~/Library/Application Support/Microsoft Edge/*/Web Data*)",
+      "Read(~/Library/Application Support/Microsoft Edge/*/WebStorage/**)",
+      "Read(~/Library/Application Support/Slack)",
+      "Read(~/Library/Application Support/Slack/**)",
       "Read(~/Library/Application Support/orca/codex-accounts/*/home/auth.json)",
       "Read(~/Library/Application Support/orca/codex-runtime-home/home/auth.json)",
       "Read(~/Library/Application Support/orca/codex-runtime-home/shared-runtime-auth-provenance.json)",
       "Read(~/Library/Application Support/orca/codex-runtime-home/system-default-auth.json)",
       "Read(~/Library/Application Support/orca/codex-runtime-home/system-default-runtime-logout.json)",
+      "Read(~/Library/Application Support/orca/orca-runtime.json)",
       "mcp__atlassian__addGraphContext",
       "mcp__atlassian__addOrEditJiraIssueComment",
       "mcp__atlassian__createConfluenceContent",
@@ -252,8 +288,73 @@
     ],
     "defaultMode": "auto"
   },
+  "sandbox": {
+    "enabled": true,
+    "allowNewRepositories": true,
+    "autoAllowBashIfSandboxed": true,
+    "allowUnsandboxedCommands": true,
+    "excludedCommands": [
+      "agy:*",
+      "brew:*",
+      "codex:*",
+      "copilot:*",
+      "cua-driver:*",
+      "docker:*",
+      "gh:*",
+      "git am:*",
+      "git apply:*",
+      "git checkout:*",
+      "git cherry-pick:*",
+      "git clone:*",
+      "git commit:*",
+      "git config:*",
+      "git fetch:*",
+      "git init:*",
+      "git merge:*",
+      "git pull:*",
+      "git push:*",
+      "git rebase:*",
+      "git remote:*",
+      "git reset:*",
+      "git restore:*",
+      "git revert:*",
+      "git stash:*",
+      "git submodule:*",
+      "git switch:*",
+      "git worktree:*",
+      "orca:*",
+      "swift:*"
+    ],
+    "filesystem": {
+      "allowRead": [
+        "/etc/ssl/cert.pem",
+        "/private/etc/ssl/cert.pem",
+        "/opt/homebrew/etc/ca-certificates/cert.pem",
+        "/opt/homebrew/etc/gnutls/cert.pem",
+        "/opt/homebrew/etc/openssl@4/cert.pem"
+      ],
+      "allowWrite": [
+        "/private/tmp/playwright-mcp",
+        "~/.cache",
+        "~/.local/share/pnpm",
+        "~/.local/state/dotfiles",
+        "~/.npm",
+        "~/.pnpm-store",
+        "~/Library/Caches",
+        "~/ghq",
+        "~/go/pkg"
+      ]
+    },
+    "network": {
+      "allowedDomains": [
+        "*"
+      ],
+      "allowLocalBinding": true
+    }
+  },
   "fastModePerSessionOptIn": true,
   "disableClaudeAiConnectors": true,
+  "disableRemoteControl": true,
   "syncClaudeAiSkills": false,
   "hooks": {
     "UserPromptSubmit": [
@@ -273,6 +374,15 @@
           {
             "type": "command",
             "command": "\"$HOME/.claude/hooks/pre-bash-guard.sh\" || exit 2"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.claude/hooks/pre-sandbox-git-check.sh\" || exit 2"
           }
         ]
       },

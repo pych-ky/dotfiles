@@ -4,7 +4,7 @@
 real=/opt/homebrew/bin/gh
 
 # リポジトリの削除は止める（トークンの権限では、設定の変更と削除を分けられない）
-delete_api='^api .*(-X|--method)[ =]?[Dd][Ee][Ll][Ee][Tt][Ee] '
+delete_api='^api .*(-i?X|--method)[ =]?[Dd][Ee][Ll][Ee][Tt][Ee] '
 repository_path=' (https://api\.github\.com)?/?repos/[^/ ]+/[^/ ]+/? '
 if [[ "${1:-} ${2:-}" == "repo delete" || ("$* " =~ $delete_api && " $* " =~ $repository_path) ]]; then
   echo "gh: リポジトリの削除は止めています。必要なときは GitHub の画面で行ってください。" >&2

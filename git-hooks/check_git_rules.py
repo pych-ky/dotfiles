@@ -54,7 +54,7 @@ def user_owned() -> bool:
 def authored_by_user() -> bool:
     """作成中のコミットの作者が、この端末の Git 設定の本人か"""
     author = re.search(r"<([^>]*)>", git("var", "GIT_AUTHOR_IDENT"))
-    email = git("config", "user.email")
+    email = git("config", "get", "user.email")
     return bool(author and email) and author[1].lower() == email.lower()
 
 
@@ -80,7 +80,11 @@ def check_commit_msg(msg_file: Path) -> list[str]:
             "  個人リポジトリの件名は「feat: 説明」のように種類で始めます"
             "（feat・fix・docs・refactor・perf・test・build・ci・style・chore・revert）。"
         )
-    if AI_COAUTHOR_RE.search("\n".join(lines)) and authored_by_user():
+    if (
+        AI_COAUTHOR_RE.search("\n".join(lines))
+        and authored_by_user()
+        and not ((Path.home() / ".local/state/dotfiles/allow-ai-coauthor").is_file() and user_owned())
+    ):
         errors.append(
             "本人が作者のコミットに AI 名義の Co-authored-by があります。\n"
             "  その行を削除してからコミットしてください。"

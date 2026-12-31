@@ -220,13 +220,25 @@ def expand(value):
     ))
 
 
+def expand_braces(value):
+    """{a,b} の書き方を展開したパスを順に返す"""
+    # jq --argjson などのオブジェクトを展開すると、配列の長さに応じて組み合わせが急増する
+    match = re.search(r'\{(?!\s*"[^"]*"\s*:)([^{}]*,[^{}]*)\}', value)
+    if not match:
+        yield value
+        return
+    for part in match[1].split(","):
+        yield from expand_braces(value[:match.start()] + part + value[match.end():])
+
+
 def credential_path(value, cwd):
     """認証情報を指すパスか判定（本文は読まず、symlink の解決先も対象）"""
     if not value:
         return False
-    path = os.path.join(cwd, expand(value))
+    paths = (os.path.join(cwd, expand(path)) for path in expand_braces(value))
     return any(
         CREDENTIAL_PATH.search(spelling.casefold())
+        for path in paths
         for spelling in (os.path.normpath(path), os.path.realpath(path))
     )
 

@@ -18,13 +18,14 @@ source "$repo_dir/lib/setup-common.sh"
 # 使い方を表示
 usage() {
   cat <<'EOF'
-使い方: ./scripts/link-dotfiles.sh [--claude-settings-only | --agent-instructions-only] [--dry-run] [-h | --help]
+使い方: ./scripts/link-dotfiles.sh [--claude-settings-only | --agent-instructions-only | --opencode-only] [--dry-run] [-h | --help]
 
 $HOME 配下へリンク・コピーし、置き換える実体は ~/.dotfiles-backup/<timestamp>/ へ退避。
 
 オプション:
   --claude-settings-only     Claude のユーザー設定・managed 設定だけ反映
   --agent-instructions-only  エージェントの規約だけ反映
+  --opencode-only            OpenCode だけ反映
   --dry-run                  変更せず実行内容を表示
   -h, --help                 ヘルプを表示して終了
 EOF
@@ -276,6 +277,34 @@ configure_agent_settings() {
   update_user_settings "$user_settings" "$label" "$initial" "$merge" "${inputs[@]}" || failed_items+=("$label")
 }
 
+# OpenCode の設定と実行ガードを配置
+install_opencode() {
+  local config=.config/opencode cli=/opt/homebrew/bin/opencode
+  # 常駐サーバーは CLI の環境変数を引き継がない
+  if [[ -x "$cli" ]]; then
+    if [[ "$("$cli" service get env OPENCODE_DISABLE_PROJECT_CONFIG)" != 1 ]]; then
+      run "$cli" service set env OPENCODE_DISABLE_PROJECT_CONFIG 1 || return
+    fi
+    if [[ "$("$cli" service get env SHELL)" != "$HOME/$config/plugins/dotfiles/bash" ]]; then
+      run "$cli" service set env SHELL "$HOME/$config/plugins/dotfiles/bash" || return
+    fi
+  fi
+  # 自動接続は認証やアプリの起動が不要なドキュメント検索に限る
+  install_file link "$HOME/.config/agents/AGENTS.md" "$config/AGENTS.md" &&
+    install_file link "$config/plugins/dotfiles" "$config/plugins/dotfiles" &&
+    install_file link "$config/plugins/effort" "$config/plugins/effort" &&
+    install_file link ".local/bin/opencode" ".local/bin/opencode" &&
+    update_user_settings "$HOME/$config/opencode.json" "OpenCode" '{}' "
+      . * \$repo[0]
+      | .shell = (\$ENV.HOME + \"/.config/opencode/plugins/dotfiles/bash\")
+      | .mcp.servers += (\$shared[0].mcpServers | with_entries(
+          .value |= (if .serverUrl then {type:\"remote\", url:.serverUrl}
+            else {type:\"local\", command:([.command] + (.args // [])), environment:(.env // {})}
+            end)
+          | .value.disabled = (.key != \"microsoft-docs\")
+        ))" "$repo_dir/$config/opencode.json" --slurpfile shared "$repo_dir/.gemini/config/mcp_config.json"
+}
+
 # Antigravity の追加分は生成時に照合したファイルだけを更新・削除する
 install_antigravity_rules() {
   local dir="$1" rules=".gemini/config/rules" file
@@ -335,6 +364,12 @@ install_claude_managed_config() {
   local source_hash
   local target_hash
 
+  # --claude-settings-only で更新するときも、新しいフックを設定より先に配置する
+  local hook
+  for hook in .claude/hooks/pre-sandbox-git-check.{py,sh}; do
+    install_file link "$hook" "$hook" || return
+  done
+
   source_hash="$(shasum -a 256 "$source" | awk '{print $1}')" || return
   if [[ -e "$target" || -L "$target" ]]; then
     if [[ -L "$target" ]] ||
@@ -366,7 +401,7 @@ check_post_guards() {
       printf 'error: %s registers a command guard without %s\n' "$file" "$hook" >&2
       status=1
     done
-  done < <(git -C "$repo_dir" grep --untracked -lE 'pre-(bash|tool)-guard' -- '*.json' '*.toml' '*.yaml' '*.yml')
+  done < <(git -C "$repo_dir" grep --untracked -lE 'pre-(bash|tool)-guard' -- '*.json' '*.toml' '*.yaml' '*.yml' '.config/opencode/plugins/*/server.js')
   return "$status"
 }
 
@@ -378,7 +413,7 @@ main() {
       dry_run=1
       backup_label='planned backup'
       ;;
-    --claude-settings-only | --agent-instructions-only)
+    --claude-settings-only | --agent-instructions-only | --opencode-only)
       if [[ -n "$only" && "$only" != "$1" ]]; then
         usage >&2
         return 2
@@ -402,7 +437,7 @@ main() {
     printf 'error: do not run scripts/link-dotfiles.sh with sudo or as root\n' >&2
     return 1
   fi
-  ((dry_run)) || mkdir -p "$backup_root"
+  ((dry_run)) || (umask 077 && mkdir -p "$backup_root")
 
   if [[ "$only" == --agent-instructions-only ]]; then
     install_agent_instructions
@@ -420,6 +455,11 @@ main() {
   fi
 
   check_post_guards || return 1
+
+  if [[ "$only" == --opencode-only ]]; then
+    install_opencode
+    return
+  fi
 
   local files=(
     ## シェル
@@ -488,6 +528,7 @@ main() {
     install_and_record link "$file"
   done
   install_agent_instructions || failed_items+=("Agent instructions")
+  install_opencode || failed_items+=("OpenCode")
 
   configure_claude_browser || failed_items+=("Claude browser settings")
   install_claude_managed_config || failed_items+=("Claude managed settings")
