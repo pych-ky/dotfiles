@@ -212,7 +212,7 @@ def verify(cases_file: Path | None) -> int:
     commands = ["cat note.txt", DENIED_SAMPLE, *read_cases(guard, cases_file)]
     denials = {reason for command in commands if (reason := denial(guard, command))}
     known = {reason for reason, _ in guard.RULES} | {
-        guard.CREDENTIAL_REASON, guard.GOOGLE_MODEL_REASON, guard.PACKAGE_RUNNER_REASON
+        guard.CREDENTIAL_REASON, guard.GOOGLE_MODEL_REASON, guard.OPENCODE_REASON, guard.PACKAGE_RUNNER_REASON
     }
     headings = re.findall(r"^## (.+)$", (AGENTS / "AGENTS.md").read_text(encoding="utf-8"), re.M)
     token = f"note-{secrets.token_hex(6)}"

@@ -294,6 +294,7 @@ install_opencode() {
     install_file link "$config/plugins/dotfiles" "$config/plugins/dotfiles" &&
     install_file link "$config/plugins/effort" "$config/plugins/effort" &&
     install_file link ".local/bin/opencode" ".local/bin/opencode" &&
+    install_file link ".local/bin/delegate-opencode" ".local/bin/delegate-opencode" &&
     update_user_settings "$HOME/$config/opencode.json" "OpenCode" '{}' "
       . * \$repo[0]
       | .shell = (\$ENV.HOME + \"/.config/opencode/plugins/dotfiles/bash\")
