@@ -1,6 +1,6 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "model": "opencode-go/deepseek-v4.1-flash",
+  "model": "opencode-go/deepseek-v4.1-flash-fast",
   "providers": {
     "opencode-go": {
       "models": {
@@ -16,10 +16,13 @@
   "policies": [
     { "action": "provider.use", "resource": "*", "effect": "deny" },
     { "action": "provider.use", "resource": "opencode-go", "effect": "allow" },
+    { "action": "tool.use", "resource": "external_directory:*", "effect": "deny" },
     { "action": "tool.use", "resource": "read:*.env*", "effect": "deny" },
     { "action": "tool.use", "resource": "edit:*.env*", "effect": "deny" },
     { "action": "tool.use", "resource": "read:*/.local/share/opencode/*", "effect": "deny" },
     { "action": "tool.use", "resource": "edit:*/.local/share/opencode/*", "effect": "deny" },
+    { "action": "tool.use", "resource": "read:*/.local/share/opencode-delegate/*", "effect": "deny" },
+    { "action": "tool.use", "resource": "edit:*/.local/share/opencode-delegate/*", "effect": "deny" },
     { "action": "tool.use", "resource": "read:*/opencode/service.json", "effect": "deny" },
     { "action": "tool.use", "resource": "edit:*/opencode/service.json", "effect": "deny" },
     { "action": "tool.use", "resource": "grep:*", "effect": "deny" },
@@ -31,7 +34,7 @@
     { "action": "shell", "resource": "*", "effect": "ask" },
     { "action": "shell", "resource": "pwd", "effect": "allow" },
     { "action": "shell", "resource": "git status", "effect": "allow" },
-    { "action": "external_directory", "resource": "*", "effect": "ask" },
+    { "action": "external_directory", "resource": "*", "effect": "deny" },
     { "action": "webfetch", "resource": "*", "effect": "ask" },
     { "action": "websearch", "resource": "*", "effect": "ask" },
     { "action": "linear_*", "resource": "*", "effect": "ask" },

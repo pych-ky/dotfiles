@@ -35,6 +35,7 @@ GOOGLE_MODEL_REASON = (
     "Gemini CLI への自動依頼や、Gemini のモデルを呼ぶ Google API への直接接続は禁止されています。"
     "Gemini に依頼するなら公式の Antigravity CLI（agy）を使ってください。"
 )
+OPENCODE_REASON = "OpenCode の直接起動は禁止です。delegate-opencode に依頼文を標準入力で渡してください。"
 GHTKN_REASON = "ghtkn の exec・get・git-credential は許可していません。GitHub の操作は git と認証済みの gh を使ってください。"
 PACKAGE_RUNNER_REASON = (
     "その場でパッケージを取得・実行するコマンド（npx・pnpx・pnx・bunx・npm exec・npm x・pnpm dlx・yarn dlx・bun x・各ツールの create）は、"
@@ -378,6 +379,8 @@ def check_common(argv, cwd):
 def check(argv, cwd, reject_google_models, apply_common_rules):
     """単純コマンドと、引数から実行するシェルコードを検査"""
     command, args = os.path.basename(argv[0]).casefold(), argv[1:]
+    if reject_google_models and command == "opencode":
+        raise Denied(OPENCODE_REASON)
     if reject_google_models and google_model_command(command, args):
         raise Denied(GOOGLE_MODEL_REASON)
     if apply_common_rules:

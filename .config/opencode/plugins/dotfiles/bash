@@ -1,22 +1,23 @@
 #!/opt/homebrew/bin/python3.14 -I
 """OpenCode のシェルと子プロセスの読み書きを macOS で制限する。"""
 
-import fnmatch
 import json
 import os
+import pwd
 import re
+import subprocess
 import sys
-import tomllib
+import tempfile
 from pathlib import Path
 
 repo = Path(__file__).resolve().parents[4]
-home = Path.home().resolve()
+home = Path(pwd.getpwuid(os.getuid()).pw_dir)
 # サーバー起動直後は実行前フックがまだ登録されていないことがある
 if not os.environ.get("OPENCODE_WORKSPACE"):
     sys.exit("OpenCode guard unavailable. Wait for the project to load and retry.")
-workspace = Path(os.environ.pop("OPENCODE_WORKSPACE")).resolve()
-os.environ["SHELL"] = "/bin/bash"
-data = Path(os.environ.get("XDG_DATA_HOME", home / ".local/share"), "opencode").resolve()
+workspace = Path(os.environ["OPENCODE_WORKSPACE"]).resolve(strict=True)
+if os.environ.get("OPENCODE_DELEGATE") == "web" or not Path.cwd().is_relative_to(workspace):
+    sys.exit("Outside the workspace")
 settings = json.loads((repo / "etc/claude-code/settings.json").read_text())
 
 
@@ -42,36 +43,66 @@ def read_rules():
     return " ".join(sorted(rules))
 
 
-# .pem の読み取り拒否から HTTPS に必要な公開 CA 証明書だけを除く
-certificates = "\n".join(
-    f"(allow file-read-data (literal {json.dumps(path)}))"
-    for path in settings["sandbox"]["filesystem"]["allowRead"] if path.endswith("/cert.pem")
-)
+def subpath(path):
+    """パスをサンドボックスの対象範囲に変換する"""
+    return f'(subpath {json.dumps(str(path), ensure_ascii=False)})'
+
+
+def fail(error):
+    """入れ子のリポジトリを確認できなければ起動を止める"""
+    raise error
+
+
+# パスはシンボリックリンク解決後に OS が判定する。既定で通信と外部の読み書きを許可しない
 profile = """(version 1)
-(allow default)
-(deny file-write*)
-(allow file-write* (literal "/dev/null") (subpath (param "TMP")))
+(deny default)
+(import "dyld-support.sb")
+(allow file-map-executable file-test-existence)
+(allow process-exec process-fork)
+(allow signal (target self) (target same-sandbox))
+(allow sysctl-read file-read-metadata file-ioctl)
+(allow file-read* (subpath "/System") (subpath "/usr") (subpath "/bin")
+  (subpath "/sbin") (subpath "/opt/homebrew") (subpath "/Library/Developer")
+  (subpath "/private/var/db/dyld") (literal "/dev/random") (literal "/dev/urandom"))
+(allow file-read* file-write* (literal "/dev/null"))
+(deny process-exec (regex #"/delegate-opencode$"))
 """
 if workspace != home and workspace != Path("/"):
-    profile += '(allow file-write* (subpath (param "WORKSPACE")))\n'
-profile += f"""
-(deny file-read-data file-write* {read_rules()}
-  (subpath (param "DATA")) (regex #"/opencode/service\\.json$")
-  (regex #"/\\.(npmrc|yarnrc\\.yml|bunfig\\.toml)$"))
-{certificates}
-(deny file-write* (subpath (param "GUARD")) (subpath (param "HOOKS"))
-  (regex #"/\\.config/opencode/"))
-(deny mach-lookup (global-name "com.apple.securityd") (global-name "com.apple.SecurityServer"))
+    profile += f"(allow file-read* file-write* {subpath(workspace)})\n"
+if os.environ.get("OPENCODE_DELEGATE"):
+    # 入れ子のリポジトリとサブモジュールをシェルからも隔離する
+    for root, dirs, files in os.walk(workspace, onerror=fail):
+        if root != str(workspace) and any(name.casefold() == ".git" for name in dirs + files):
+            profile += f"(deny file-read* file-write* {subpath(root)})\n"
+            dirs.clear()
+        elif ".git" in dirs:
+            dirs.remove(".git")
+    profile += r"""
+(deny process-exec (regex #"/(git|gh|claude|codex|agy|copilot|opencode)$"))
+(deny file-read* file-write* (regex #"/[.]git(/|$)"))
+(deny file-write* (regex #"/(AGENTS[.]md|CLAUDE[.]md|agent-instructions|git-hooks|scripts/(link-dotfiles[.]sh|agent-instructions[.]py)|setup[.]sh|skills/delegate-opencode)(/|$)"))
+"""
+    # 公開判定に使う gh とその起動スクリプトはリンク先でも保護する
+    for name in ("gh", "gh-with-token"):
+        launcher = home / ".local/bin" / name
+        if launcher.exists():
+            profile += f"(deny file-write* {subpath(launcher.resolve(strict=True))})\n"
+for name in (".local/share/opencode", ".local/share/opencode-delegate", ".codex", ".claude/projects",
+             ".gemini", ".copilot", ".orca", "Meetings", "Documents", "Downloads", "Desktop"):
+    profile += f"(deny file-read* file-write* {subpath(home / name)})\n"
+profile += f"(deny file-read-data file-write* {read_rules()})\n"
+profile += r"""
+(allow file-read* file-write* (subpath (param "TMP")))
+(deny file-read-data file-write* (regex #"/opencode/service[.]json$")
+  (regex #"/[.](npmrc|yarnrc[.]yml|bunfig[.]toml)$"))
+(deny file-write* (regex #"/([.]config/(opencode|agents)|[.]claude/hooks|[.]local/bin/(opencode|delegate-opencode)|etc/(codex|claude-code)|[.]gemini/(antigravity-cli|config/hooks[.]json)|[.]copilot/settings[.]json|opencode-exclude[.]txt)(/|$)"))
 """
 
-filters = tomllib.loads((repo / "etc/codex/config.toml").read_text())["shell_environment_policy"]["filters"]
-for name in list(os.environ):
-    if any(fnmatch.fnmatchcase(name.upper(), key) for key in filters) or name in {"BASH_ENV", "ENV"}:
-        del os.environ[name]
-
-os.execv("/usr/bin/sandbox-exec", [
-    "sandbox-exec", "-D", f"WORKSPACE={workspace}", "-D", f"DATA={data}",
-    "-D", f"GUARD={Path(__file__).resolve().parent}", "-D", f"HOOKS={repo}/.claude/hooks",
-    "-D", "TMP=" + os.path.realpath(os.environ.get("TMPDIR", "/tmp")),
-    "-p", profile, "/bin/bash", "--noprofile", "--norc", *sys.argv[1:],
-])
+with tempfile.TemporaryDirectory(prefix="opencode-shell-") as temporary:
+    tmp = str(Path(temporary).resolve())
+    env = {"HOME": tmp, "TMPDIR": tmp, "PATH": "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+           "SHELL": "/bin/bash", "LANG": "en_US.UTF-8"}
+    sys.exit(subprocess.run([
+        "/usr/bin/sandbox-exec", "-D", f"TMP={tmp}", "-p", profile,
+        "/bin/bash", "--noprofile", "--norc", *sys.argv[1:],
+    ], env=env).returncode)
